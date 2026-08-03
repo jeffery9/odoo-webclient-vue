@@ -24,12 +24,19 @@ export const FieldMany2one = defineComponent({
 
     const id = computed(() => {
       const val = value.value;
-      return Array.isArray(val) ? val[0] : null;
+      if (Array.isArray(val)) return val[0];
+      if (typeof val === 'number') return val;
+      return null;
     });
 
     const name = computed(() => {
       const val = value.value;
-      return Array.isArray(val) ? val[1] : '';
+      if (Array.isArray(val)) return val[1];
+      if (typeof val === 'number') {
+        const found = suggestions.value.find(s => s.id === val);
+        return found ? found.display_name : `Loading Record ${val}...`;
+      }
+      return '';
     });
 
     return () => {

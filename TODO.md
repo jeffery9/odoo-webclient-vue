@@ -126,27 +126,29 @@ This TODO board tracks the atomic engineering tasks for the development of the O
 
 ### Task 7.4: Title, Avatar & Lists Semantics (per `list_view.rng`)
 - [ ] Implement layout rules for `oe_title` (large font headers) and `oe_avatar` (floating top-right image placeholders).
-- [ ] Support `decoration-*` attributes (e.g., `decoration-danger`, `decoration-muted`) for dynamic row styling based on record state in lists.
-- [ ] Implement `editable="top|bottom"` for inline list editing without opening a form view.
+- [x] Support `decoration-*` attributes (e.g., `decoration-danger`, `decoration-muted`) for dynamic row styling based on record state in lists.
+- [x] Implement `editable="top|bottom"` for inline list editing without opening a form view.
 
 ### Task 7.5: Analytics & Search View Semantics (per `graph_view.rng`, `pivot_view.rng`, `search_view.rng`)
 - [ ] Graph: Support `type="bar|pie|line"`, `stacked`, and `cumulated` attributes for advanced charts.
 - [ ] Pivot: Support `disable_linking`, `display_quantity`, and dynamic measurement aggregations.
-- [ ] Search: Fully align `<searchpanel>` and hierarchical `<filter>` semantics to standard Odoo behaviors.
+- [x] Search: Fully align `<searchpanel>` and hierarchical `<filter>` semantics to standard Odoo behaviors.
 
 ### Task 7.6: Advanced Form View Semantics (per `form_view.rng`)
-- [ ] Support `<div class="oe_button_box">` for Smart Buttons and `widget="statinfo"`.
-- [ ] Support `<div class="oe_chatter">` for mail threads, followers, and activity rendering.
+- [x] Support `<div class="oe_button_box">` for Smart Buttons and `widget="statinfo"`.
+- [x] Support `<div class="oe_chatter">` for mail threads, followers, and activity rendering.
 - [ ] Render `<separator string="...">` as semantic section dividers within form groups.
 
 ### Task 7.7: Advanced List & Kanban Semantics (per `list_view.rng`, `kanban_view.rng`)
-- [ ] List: Support `optional="show|hide"` for dynamic column visibility toggling.
+- [ ] List: Support `<header>` action buttons for multi-selection list records (mass-actions like batch approval).
+- [ ] List: Support `<control>` (Add a line / Add a section / Add a note) inside relational sub-lists.
 - [ ] List: Support column footers with aggregates (`sum`, `avg`, `max`, `min`).
-- [ ] List: Support `<control>` elements (Add a line / Add a section / Add a note) for One2many inline editing.
+- [ ] List: Support `optional="show|hide"` for dynamic column visibility toggling.
 - [ ] Kanban: Support QWeb `<templates>` evaluation, `kanban_color`, and drag-and-drop state transitions.
 
 ### Task 7.8: Advanced Search Semantics (per `search_view.rng`)
-- [ ] Fully implement `<filter>` domain evaluation and `<group expand="1">` for Group By context merging.
+- [x] Fully implement `<filter>` domain evaluation and `<group expand="1">` for Group By context merging.
+- [x] Support recursive `<group>` and `<separator/>` rendering inside search arch views (RNG alignment).
 - [ ] Implement SearchBar faceted dropdowns for active filter/group tracking.
 
 ---

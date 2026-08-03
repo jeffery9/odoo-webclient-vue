@@ -1,5 +1,17 @@
 import { h, defineComponent, ref, computed, watch, onMounted } from 'vue';
 import { Expression } from '@odoo/sdk';
+import {
+  ElInput,
+  ElSelect,
+  ElOption,
+  ElCheckboxGroup,
+  ElCheckboxButton,
+  ElDatePicker,
+  ElRadioGroup,
+  ElRadioButton,
+  ElTag,
+  ElTree
+} from 'element-plus';
 
 const FIELD_RELATIONS: Record<string, string> = {
   category_id: 'res.partner.category',
@@ -89,19 +101,105 @@ export const SearchView = defineComponent({
     const customRange = ref<[Date, Date] | null>(null);
     const comparisonMode = ref<string>('none');
 
+    // Dynamic Custom Filters
+    const customFilters = ref<{ id: string; field: string; label: string; operator: string; val: any; domain: any[] }[]>([]);
+    const showCustomFilterForm = ref(false);
+    const newFilterField = ref('amount_total');
+    const newFilterOperator = ref('>');
+    const newFilterValue = ref('');
+
+    const customFieldLabels: Record<string, string> = {
+      amount_total: '总金额',
+      amount_untaxed: '不含税金额',
+      state: '状态',
+      client_order_ref: '客户参考',
+      name: '名称'
+    };
+
+    const handleResetAll = () => {
+      // 1. Reset explicit search values
+      const emptyFieldValues = { ...props.fieldValues };
+      Object.keys(emptyFieldValues).forEach((k) => {
+        emptyFieldValues[k] = '';
+      });
+      emit('update:fieldValues', emptyFieldValues);
+
+      // 2. Clear quick filters and groupbys
+      emit('update:activeFilters', []);
+      emit('update:activeGroupBys', []);
+
+      // 3. Reset period and comparison stats
+      primaryPeriod.value = 'this_month';
+      customRange.value = null;
+      comparisonMode.value = 'none';
+
+      // 4. Clear dynamic custom filters
+      customFilters.value = [];
+      showCustomFilterForm.value = false;
+    };
+
+    const handleAddCustomFilter = () => {
+      const field = newFilterField.value;
+      const op = newFilterOperator.value;
+      const valStr = newFilterValue.value.trim();
+      if (!valStr) return;
+
+      let val: any = valStr;
+      if (!isNaN(Number(valStr))) {
+        val = Number(valStr);
+      }
+
+      const label = `${customFieldLabels[field] || field} ${op} ${valStr}`;
+      const domain = [field, op, val];
+
+      customFilters.value.push({
+        id: Math.random().toString(36).substr(2, 9),
+        field,
+        label,
+        operator: op,
+        val,
+        domain
+      });
+
+      newFilterValue.value = '';
+      showCustomFilterForm.value = false;
+      emitSearchState();
+    };
+
+    const handleRemoveCustomFilter = (id: string) => {
+      customFilters.value = customFilters.value.filter(cf => cf.id !== id);
+      emitSearchState();
+    };
+
+    const extractNodesByTag = (node: any, tag: string): any[] => {
+      if (!node) return [];
+      const results: any[] = [];
+      if (node.tag === tag) {
+        results.push(node);
+      }
+      if (node.tag !== 'searchpanel' && node.children && Array.isArray(node.children)) {
+        node.children.forEach((child: any) => {
+          results.push(...extractNodesByTag(child, tag));
+        });
+      }
+      return results;
+    };
+
     const searchFields = computed(() => {
       if (!props.arch || props.arch.tag !== 'search') return [];
-      return props.arch.children?.filter((c: any) => c.tag === 'field') || [];
+      return extractNodesByTag(props.arch, 'field');
     });
 
     const odooFilters = computed(() => {
       if (!props.arch || props.arch.tag !== 'search') return [];
-      return props.arch.children?.filter((c: any) => c.tag === 'filter' && !c.attrs.context?.includes('group_by')) || [];
+      const allFilters = extractNodesByTag(props.arch, 'filter');
+      return allFilters.filter((c: any) => !c.attrs.context?.includes('group_by'));
     });
 
     const odooGroupBys = computed(() => {
       if (!props.arch || props.arch.tag !== 'search') return [];
-      return props.arch.children?.filter((c: any) => c.tag === 'filter' && c.attrs.context?.includes('group_by')) || [];
+      const allFilters = extractNodesByTag(props.arch, 'filter');
+      return allFilters.filter((c: any) => c.attrs.context?.includes('group_by'));
     });
 
     const parseGroupByField = (contextStr: string): string => {
@@ -112,25 +210,8 @@ export const SearchView = defineComponent({
 
     const loadRelationalChoices = async () => {
       if (!props.activeClient) {
-        // Fallback mockup items for offline or testing mode
         searchFields.value.forEach((f: any) => {
-          const name = f.attrs.name;
-          if (name === 'category_id') {
-            relationChoices.value[name] = [
-              { id: 1, name: 'VIP Clients' },
-              { id: 2, name: 'Standard Partners' }
-            ];
-          } else if (name === 'user_id') {
-            relationChoices.value[name] = [
-              { id: 1, name: 'Administrator' },
-              { id: 2, name: 'Demo User' }
-            ];
-          } else if (name === 'company_id') {
-            relationChoices.value[name] = [
-              { id: 1, name: 'San Francisco HQ' },
-              { id: 2, name: 'Chicago Branch' }
-            ];
-          }
+          relationChoices.value[f.attrs.name] = [];
         });
         return;
       }
@@ -196,11 +277,18 @@ export const SearchView = defineComponent({
         const filterNode = odooGroupBys.value.find((f: any) => f.attrs.name === filterName);
         if (filterNode && filterNode.attrs.context) {
           const field = parseGroupByField(filterNode.attrs.context);
-          if (field) groupByFields.push(field);
+          if (field) {
+            groupByFields.push(field);
+          }
         }
       });
 
-      // D. Multi-Period comparison payload
+      // D. Dynamic Custom Filters
+      customFilters.value.forEach((cf) => {
+        domains.push(cf.domain);
+      });
+
+      // E. Multi-Period comparison payload
       let comparisonPayload = null;
       if (comparisonMode.value !== 'none') {
         const [pStart, pEnd] = getPrimaryRange(primaryPeriod.value, customRange.value);
@@ -231,7 +319,8 @@ export const SearchView = defineComponent({
       compareDateField,
       primaryPeriod,
       customRange,
-      comparisonMode
+      comparisonMode,
+      customFilters
     ], () => {
       emitSearchState();
     }, { deep: true });
@@ -241,12 +330,65 @@ export const SearchView = defineComponent({
       const filters = odooFilters.value;
       const groupBys = odooGroupBys.value;
 
+      const renderFilterButtons = (nodes: any[]): any[] => {
+        const items: any[] = [];
+        nodes.forEach((node, index) => {
+          if (node.tag === 'filter' && !node.attrs.context?.includes('group_by')) {
+            items.push(h(ElCheckboxButton, {
+              key: node.attrs.name || index,
+              label: node.attrs.name
+            }, { default: () => node.attrs.string || node.attrs.name }));
+          } else if (node.tag === 'separator') {
+            items.push(h('div', {
+              key: `sep-${index}`,
+              class: 'inline-block w-[1px] h-4 bg-slate-300 mx-2 align-middle self-center'
+            }));
+          } else if (node.tag === 'group' || node.tag === 'newline' || node.tag === 'search') {
+            if (node.children && Array.isArray(node.children)) {
+              items.push(...renderFilterButtons(node.children));
+            }
+          }
+        });
+        return items;
+      };
+
+      const renderGroupByButtons = (nodes: any[]): any[] => {
+        const items: any[] = [];
+        nodes.forEach((node, index) => {
+          if (node.tag === 'filter' && node.attrs.context?.includes('group_by')) {
+            items.push(h(ElCheckboxButton, {
+              key: node.attrs.name || index,
+              label: node.attrs.name
+            }, { default: () => node.attrs.string || node.attrs.name }));
+          } else if (node.tag === 'separator') {
+            items.push(h('div', {
+              key: `sep-${index}`,
+              class: 'inline-block w-[1px] h-4 bg-slate-300 mx-2 align-middle self-center'
+            }));
+          } else if (node.tag === 'group' || node.tag === 'newline' || node.tag === 'search') {
+            if (node.children && Array.isArray(node.children)) {
+              items.push(...renderGroupByButtons(node.children));
+            }
+          }
+        });
+        return items;
+      };
+
       return h('div', {
         class: 'o_odoo_search_view flex flex-col gap-4'
       }, [
         // 1. Title
-        h('div', { class: 'text-sm font-semibold text-slate-800 border-b border-slate-100 pb-2 flex items-center gap-2' }, [
-          h('span', null, '🔍 显式多条件快捷检索')
+        h('div', { class: 'text-sm font-semibold text-slate-800 border-b border-slate-100 pb-2 flex items-center justify-between' }, [
+          h('span', { class: 'flex items-center gap-1.5' }, [
+            h('span', null, '🔍 显式多条件快捷检索')
+          ]),
+          h('button', {
+            class: 'text-xs text-slate-400 hover:text-[#714B67] hover:font-semibold font-normal transition-all cursor-pointer flex items-center gap-1 bg-white hover:bg-slate-50 border border-slate-200 hover:border-[#714B67] px-2 py-1 rounded-md shadow-sm',
+            onClick: handleResetAll
+          }, [
+            h('i', { class: 'fa fa-refresh', style: 'font-size: 11px;' }),
+            h('span', null, '重置条件')
+          ])
         ]),
 
         // 2. Explicit Search Inputs Grid
@@ -256,7 +398,7 @@ export const SearchView = defineComponent({
           const relationModel = FIELD_RELATIONS[name];
 
           const inputWidget = relationModel 
-            ? h('el-select', {
+            ? h(ElSelect, {
                 modelValue: props.fieldValues[name],
                 'onUpdate:modelValue': (val: any) => {
                   const next = { ...props.fieldValues, [name]: val };
@@ -266,12 +408,14 @@ export const SearchView = defineComponent({
                 clearable: true,
                 size: 'small',
                 style: 'width: 100%'
-              }, (relationChoices.value[name] || []).map((opt) => h('el-option', {
-                key: opt.id,
-                value: opt.id,
-                label: opt.name
-              })))
-            : h('el-input', {
+              }, {
+                default: () => (relationChoices.value[name] || []).map((opt) => h(ElOption, {
+                  key: opt.id,
+                  value: opt.id,
+                  label: opt.name
+                }))
+              })
+            : h(ElInput, {
                 modelValue: props.fieldValues[name],
                 'onUpdate:modelValue': (val: string) => {
                   const next = { ...props.fieldValues, [name]: val };
@@ -292,27 +436,25 @@ export const SearchView = defineComponent({
         // 3. Filters checkbox buttons
         filters.length > 0 ? h('div', { class: 'flex flex-col gap-2 border-t border-slate-50 pt-2' }, [
           h('span', { class: 'text-[11px] font-semibold text-slate-400 uppercase tracking-wider' }, '快捷过滤 (Quick Filters)'),
-          h('el-checkbox-group', {
-            modelValue: props.activeFilters,
-            'onUpdate:modelValue': (val: string[]) => { emit('update:activeFilters', val); },
+          h(ElCheckboxGroup, {
+            modelValue: props.activeFilters as any,
+            'onUpdate:modelValue': (val: any) => { emit('update:activeFilters', val); },
             size: 'small'
-          }, filters.map((f: any) => h('el-checkbox-button', {
-            key: f.attrs.name,
-            label: f.attrs.name
-          }, f.attrs.string || f.attrs.name)))
+          }, {
+            default: () => renderFilterButtons(props.arch.children || [])
+          })
         ]) : null,
 
         // 4. GroupBy checkbox buttons
         groupBys.length > 0 ? h('div', { class: 'flex flex-col gap-2 border-t border-slate-50 pt-2' }, [
           h('span', { class: 'text-[11px] font-semibold text-slate-400 uppercase tracking-wider' }, '数据分组 (Group By)'),
-          h('el-checkbox-group', {
-            modelValue: props.activeGroupBys,
-            'onUpdate:modelValue': (val: string[]) => { emit('update:activeGroupBys', val); },
+          h(ElCheckboxGroup, {
+            modelValue: props.activeGroupBys as any,
+            'onUpdate:modelValue': (val: any) => { emit('update:activeGroupBys', val); },
             size: 'small'
-          }, groupBys.map((f: any) => h('el-checkbox-button', {
-            key: f.attrs.name,
-            label: f.attrs.name
-          }, f.attrs.string || f.attrs.name)))
+          }, {
+            default: () => renderGroupByButtons(props.arch.children || [])
+          })
         ]) : null,
 
         // 5. 📅 Period Analysis & Comparison Section
@@ -322,36 +464,40 @@ export const SearchView = defineComponent({
             // Date Field selection
             h('div', { class: 'flex items-center gap-2' }, [
               h('span', { class: 'text-xs text-slate-400' }, '日期字段:'),
-              h('el-select', {
+              h(ElSelect, {
                 modelValue: compareDateField.value,
                 'onUpdate:modelValue': (val: string) => { compareDateField.value = val; },
                 size: 'small',
                 style: 'width: 140px'
-              }, [
-                h('el-option', { value: 'create_date', label: '创建日期' }),
-                h('el-option', { value: 'date', label: '业务日期' }),
-                h('el-option', { value: 'write_date', label: '最后更新' })
-              ])
+              }, {
+                default: () => [
+                  h(ElOption, { value: 'create_date', label: '创建日期' }),
+                  h(ElOption, { value: 'date', label: '业务日期' }),
+                  h(ElOption, { value: 'write_date', label: '最后更新' })
+                ]
+              })
             ]),
 
             // Period Selection presets
             h('div', { class: 'flex items-center gap-2' }, [
               h('span', { class: 'text-xs text-slate-400' }, '分析期间:'),
-              h('el-select', {
+              h(ElSelect, {
                 modelValue: primaryPeriod.value,
                 'onUpdate:modelValue': (val: string) => { primaryPeriod.value = val; },
                 size: 'small',
                 style: 'width: 120px'
-              }, [
-                h('el-option', { value: 'this_month', label: '本月' }),
-                h('el-option', { value: 'this_quarter', label: '本季度' }),
-                h('el-option', { value: 'this_year', label: '本年' }),
-                h('el-option', { value: 'custom', label: '自定义...' })
-              ])
+              }, {
+                default: () => [
+                  h(ElOption, { value: 'this_month', label: '本月' }),
+                  h(ElOption, { value: 'this_quarter', label: '本季度' }),
+                  h(ElOption, { value: 'this_year', label: '本年' }),
+                  h(ElOption, { value: 'custom', label: '自定义...' })
+                ]
+              })
             ]),
 
             // Custom Range DatePicker
-            primaryPeriod.value === 'custom' ? h('el-date-picker', {
+            primaryPeriod.value === 'custom' ? h(ElDatePicker, {
               modelValue: customRange.value,
               'onUpdate:modelValue': (val: any) => { customRange.value = val; },
               type: 'daterange',
@@ -365,17 +511,96 @@ export const SearchView = defineComponent({
             // Comparison mode radio buttons
             h('div', { class: 'flex items-center gap-2 ml-auto' }, [
               h('span', { class: 'text-xs text-slate-400' }, '期间对比:'),
-              h('el-radio-group', {
+              h(ElRadioGroup, {
                 modelValue: comparisonMode.value,
-                'onUpdate:modelValue': (val: string) => { comparisonMode.value = val; },
+                'onUpdate:modelValue': (val: any) => { comparisonMode.value = val; },
                 size: 'small'
-              }, [
-                h('el-radio-button', { label: 'none' }, '不对比'),
-                h('el-radio-button', { label: 'yoy' }, '同比 (YoY)'),
-                h('el-radio-button', { label: 'mom' }, '环比 (MoM)')
-              ])
+              }, {
+                default: () => [
+                  h(ElRadioButton, { label: 'none' }, { default: () => '不对比' }),
+                  h(ElRadioButton, { label: 'yoy' }, { default: () => '同比 (YoY)' }),
+                  h(ElRadioButton, { label: 'mom' }, { default: () => '环比 (MoM)' })
+                ]
+              })
             ])
           ])
+        ]),
+
+        // 6. Dynamic Custom Filter Tags Row & Add Form
+        h('div', { class: 'flex flex-col gap-2 border-t border-slate-100 pt-3' }, [
+          h('div', { class: 'flex items-center justify-between' }, [
+            h('span', { class: 'text-[11px] font-semibold text-slate-500 uppercase tracking-wider flex items-center gap-1.5' }, [
+              h('span', null, '➕ 自定义条件过滤')
+            ]),
+            h('button', {
+              class: 'text-[11px] text-slate-400 hover:text-[#714B67] hover:font-semibold font-normal transition-all cursor-pointer bg-white hover:bg-slate-50 border border-slate-200 hover:border-[#714B67] px-2 py-0.5 rounded-md shadow-sm',
+              onClick: () => { showCustomFilterForm.value = !showCustomFilterForm.value; }
+            }, showCustomFilterForm.value ? '收起表单' : '添加过滤条件')
+          ]),
+
+          // Render active custom filter tags
+          customFilters.value.length > 0 ? h('div', { class: 'flex flex-wrap gap-2 py-1' }, 
+            customFilters.value.map((cf) => h(ElTag, {
+              key: cf.id,
+              closable: true,
+              type: 'info',
+              size: 'small',
+              onClose: () => handleRemoveCustomFilter(cf.id),
+              style: '--el-tag-hover-color: #714B67; --el-tag-text-color: #334155;'
+            }, { default: () => cf.label }))
+          ) : null,
+
+          // Render collapsible dynamic custom filter form
+          showCustomFilterForm.value ? h('div', {
+            class: 'flex flex-wrap items-center gap-2 bg-slate-50 p-3 rounded-lg border border-slate-150'
+          }, [
+            // Field Select
+            h(ElSelect, {
+              modelValue: newFilterField.value,
+              'onUpdate:modelValue': (v: string) => { newFilterField.value = v; },
+              size: 'small',
+              style: 'width: 140px'
+            }, {
+              default: () => Object.entries(customFieldLabels).map(([k, label]) => h(ElOption, { value: k, label }))
+            }),
+
+            // Operator Select
+            h(ElSelect, {
+              modelValue: newFilterOperator.value,
+              'onUpdate:modelValue': (v: string) => { newFilterOperator.value = v; },
+              size: 'small',
+              style: 'width: 90px'
+            }, {
+              default: () => [
+                h(ElOption, { value: '=', label: '等于 (=)' }),
+                h(ElOption, { value: '!=', label: '不等于 (!=)' }),
+                h(ElOption, { value: '>', label: '大于 (>)' }),
+                h(ElOption, { value: '<', label: '小于 (<)' }),
+                h(ElOption, { value: 'like', label: '包含 (like)' })
+              ]
+            }),
+
+            // Value input
+            h(ElInput, {
+              modelValue: newFilterValue.value,
+              'onUpdate:modelValue': (v: string) => { newFilterValue.value = v; },
+              placeholder: '输入过滤数值...',
+              size: 'small',
+              style: 'width: 160px',
+              onKeyup: (e: KeyboardEvent) => {
+                if (e.key === 'Enter') handleAddCustomFilter();
+              }
+            }),
+
+            // Submit Button
+            h('button', {
+              class: 'px-3 py-1 bg-[#714B67] hover:bg-[#5f3b55] text-white rounded text-xs font-semibold cursor-pointer shadow-sm flex items-center gap-1.5 transition-colors',
+              onClick: handleAddCustomFilter
+            }, [
+              h('i', { class: 'fa fa-plus' }),
+              h('span', null, '确认添加')
+            ])
+          ]) : null
         ])
       ]);
     };
@@ -430,17 +655,9 @@ export const SearchPanelRenderer = defineComponent({
 
     const loadFieldTrees = async () => {
       const fields = getSearchFields();
-
       if (!props.activeClient) {
-        // Fallback offline trees for unit tests / demo mode
         fields.forEach((f: any) => {
-          const name = f.attrs.name;
-          if (name === 'category_id') {
-            fieldTrees.value[name] = [
-              { id: 1, label: 'VIP Clients', children: [] },
-              { id: 2, label: 'Standard Partners', children: [] }
-            ];
-          }
+          fieldTrees.value[f.attrs.name] = [];
         });
         return;
       }
@@ -515,7 +732,7 @@ export const SearchPanelRenderer = defineComponent({
               style: 'font-size: 12px; font-weight: 600; color: #64748b; text-transform: uppercase; letter-spacing: 0.05em;'
             }, label),
 
-            h('el-tree', {
+            h(ElTree, {
               data: treeData,
               showCheckbox: true,
               nodeKey: 'id',

@@ -1,4 +1,5 @@
 import { describe, test, expect } from 'vitest';
+import { ElCheckboxGroup } from 'element-plus';
 import { SearchView, SearchPanelRenderer, getPrimaryRange, getComparisonRange } from '../../src/renderers/SearchView.js';
 
 describe('SearchView and SearchPanelRenderer', () => {
@@ -43,11 +44,11 @@ describe('SearchView and SearchPanelRenderer', () => {
 
     const filterDiv = vnode.children[2];
     expect(filterDiv.children[0].children).toBe('快捷过滤 (Quick Filters)');
-    expect(filterDiv.children[1].type).toBe('el-checkbox-group');
+    expect(filterDiv.children[1].type).toBe(ElCheckboxGroup);
 
     const groupbyDiv = vnode.children[3];
     expect(groupbyDiv.children[0].children).toBe('数据分组 (Group By)');
-    expect(groupbyDiv.children[1].type).toBe('el-checkbox-group');
+    expect(groupbyDiv.children[1].type).toBe(ElCheckboxGroup);
   });
 
   test('should render SearchPanelRenderer hierarchical sidebar successfully', () => {

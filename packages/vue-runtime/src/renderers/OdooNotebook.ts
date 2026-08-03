@@ -1,18 +1,40 @@
 import { defineComponent, h, ref } from 'vue';
+import { Modifier } from '@odoo/sdk';
 
 export const OdooNotebook = defineComponent({
   props: {
     node: { type: Object, required: true },
-    renderNode: { type: Function, required: true }
+    renderNode: { type: Function, required: true },
+    record: { type: Object, required: true }
   },
   setup(props) {
     const activeIndex = ref(0);
     return () => {
-      const pages = (props.node.children || []).filter((c: any) => c.tag === 'page');
-      if (pages.length === 0) return null;
+      const allPages = (props.node.children || []).filter((c: any) => c.tag === 'page');
+      
+      // Filter out invisible pages dynamically based on active record state
+      const visiblePages = allPages.filter((page: any) => {
+        const spec = {
+          attrs: page.attrs?.attrs,
+          readonly: page.attrs?.readonly,
+          invisible: page.attrs?.invisible,
+          required: page.attrs?.required,
+          states: page.attrs?.states
+        };
+        const compiled = Modifier.compile(spec);
+        const evaluated = Modifier.evaluate(compiled, props.record as any, {});
+        return !evaluated.invisible;
+      });
+
+      if (visiblePages.length === 0) return null;
+
+      // Adjust activeIndex if active tab becomes invisible
+      if (activeIndex.value >= visiblePages.length) {
+        activeIndex.value = 0;
+      }
 
       // Render tab headers
-      const headers = pages.map((page: any, index: number) => {
+      const headers = visiblePages.map((page: any, index: number) => {
         const isActive = index === activeIndex.value;
         const label = page.attrs?.string || `Tab ${index + 1}`;
         
@@ -23,8 +45,7 @@ export const OdooNotebook = defineComponent({
         }, label);
       });
 
-      const activePage = pages[activeIndex.value];
-      // Conditional lazy rendering of page content to optimize relational sub-views
+      const activePage = visiblePages[activeIndex.value];
       const activePageContent = activePage ? props.renderNode(activePage) : null;
 
       return h('div', { class: 'o_notebook', style: 'margin-top: 24px; display: flex; flex-direction: column; width: 100%;' }, [

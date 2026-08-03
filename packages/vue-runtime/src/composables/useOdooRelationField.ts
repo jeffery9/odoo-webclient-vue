@@ -1,4 +1,4 @@
-import { ref, computed, inject } from 'vue';
+import { ref, computed, inject, watch } from 'vue';
 import { useOdooField, OdooFieldProps } from './useOdooField.js';
 
 export interface OdooRelationFieldProps extends OdooFieldProps {
@@ -12,6 +12,50 @@ export function useOdooRelationField(props: OdooRelationFieldProps) {
     const suggestions = ref<{ id: number; display_name: string }[]>([]);
     const isLoading = ref(false);
     const relationModel = computed(() => baseField.fieldMeta.value.relation);
+
+    const resolveNameAsync = async (idVal: number) => {
+        if (!relationModel.value) return;
+        try {
+            const records = await props.record.model.sdk.rpc.call('name_get', {
+                model: relationModel.value,
+                args: [idVal],
+                context: props.record.evalContextWith ? props.record.evalContextWith(props.context) : {}
+            });
+            if (records && records.length > 0) {
+                const [resolvedId, resolvedName] = records[0];
+                const existing = suggestions.value.find(s => s.id === resolvedId);
+                if (existing) {
+                    existing.display_name = resolvedName;
+                } else {
+                    suggestions.value.push({ id: resolvedId, display_name: resolvedName });
+                }
+                // Keep the array representation sync'ed
+                value.value = [resolvedId, resolvedName];
+            }
+        } catch (err) {
+            console.error(`Name resolution failed for ID ${idVal} in ${props.name}:`, err);
+        }
+    };
+
+    const initializeSuggestions = () => {
+        const val = value.value;
+        if (Array.isArray(val)) {
+            const [valId, valName] = val;
+            if (valId && !suggestions.value.some(s => s.id === valId)) {
+                suggestions.value = [{ id: valId, display_name: valName || `Record ${valId}` }];
+            }
+        } else if (typeof val === 'number') {
+            if (!suggestions.value.some(s => s.id === val)) {
+                suggestions.value = [{ id: val, display_name: `Loading Record ${val}...` }];
+                resolveNameAsync(val);
+            }
+        }
+    };
+
+    // Watch for record value modifications to sync dropdown choices
+    watch(value, () => {
+        initializeSuggestions();
+    }, { immediate: true });
 
     let searchDebounceTimeout: any = null;
     const search = (query: string) => {
