@@ -28,6 +28,7 @@ import {
   kanbanArch,
   searchArch,
   searchPanelDomain,
+  searchQuery,
   viewArchs,
   activeModelFields,
   OdooViewType,
@@ -180,6 +181,25 @@ export const executeAction = async (actionId: number, options?: { resetOffset?: 
       }
     }
     const rawDomain = [...actionDomain, ...searchPanelDomain.value];
+    if (searchQuery.value && searchQuery.value.trim() !== '') {
+      const q = searchQuery.value.trim();
+      const modelFields = viewsResponse?.models?.[model]?.fields || {};
+      const searchTerms: any[] = [];
+      if (modelFields.name) searchTerms.push(['name', 'ilike', q]);
+      if (modelFields.default_code) searchTerms.push(['default_code', 'ilike', q]);
+      if (modelFields.display_name && !modelFields.name) searchTerms.push(['display_name', 'ilike', q]);
+
+      if (searchTerms.length > 0) {
+        if (searchTerms.length === 1) {
+          rawDomain.push(searchTerms[0]);
+        } else if (searchTerms.length === 2) {
+          rawDomain.push('|', searchTerms[0], searchTerms[1]);
+        } else {
+          const prefixOrs = Array(searchTerms.length - 1).fill('|');
+          rawDomain.push(...prefixOrs, ...searchTerms);
+        }
+      }
+    }
     const domain = await resolveSafeDomain(model, rawDomain, activeClient.value, activeContext.value);
 
     totalRecordsCount.value = await activeClient.value.call(model, 'search_count', [domain], { context: activeContext.value });

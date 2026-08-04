@@ -1,4 +1,4 @@
-import { createApp, h, onMounted, ref } from 'vue';
+import { createApp, h, onMounted, ref, watch } from 'vue';
 import { RecordProxy, HashRouter, RPCClient } from '@odoo/sdk';
 import { isOdooAddonMode } from './config.js';
 
@@ -207,6 +207,20 @@ const App = {
       }
       router.setParams(params);
     };
+
+    let searchTimeout: any = null;
+    watch(searchQuery, () => {
+      if (searchTimeout) clearTimeout(searchTimeout);
+      searchTimeout = setTimeout(async () => {
+        if (activeAction.value) {
+          currentOffset.value = 0;
+          await executeAction(activeAction.value.id, { resetOffset: true });
+        } else if (activeMenu.value?.actionID) {
+          currentOffset.value = 0;
+          await executeAction(activeMenu.value.actionID, { resetOffset: true });
+        }
+      }, 300);
+    });
 
     const handleHashNavigation = async (params: Record<string, string>) => {
       if (Object.keys(params).length > 0) {

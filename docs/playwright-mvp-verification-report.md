@@ -37,6 +37,7 @@ $$\text{Web Client (Visual UI)} \succ \text{Odoo RPC/Shell (Logic)} \succ \text{
 | **8** | Open "Products" | `text="销售"` -> `aside a:has-text("产品")` | Navigates to Sales app, clicks Products sidebar submenu, queries `product.template` list with column aggregates. | **SUCCESS** |
 | **9** | Fill Product Inputs | `[data-fieldname="name"]`, `[data-fieldname="list_price"]`, etc. | Inputs `"MIM智能测量仪 (Atmik MIM-01)"`, Price: `"2999.00"`, Cost: `"1200.00"`, Ref: `"MIM-01"`, Barcode: `"6901234567890"`. | **SUCCESS** |
 | **10** | Save Product | `button:has-text("Save")` | Dispatches product creation, returns product ID, reloads Form sheet in read-only layout displaying formatted values. | **SUCCESS** |
+| **11** | Global Text Search | `input.o_cp_searchview_input` | Types `"MIM"` in top search bar. Watcher triggers debounced `search_read` with prefix OR domain matching `name` and `default_code`. Filters list view dynamically to exactly 1 record. | **SUCCESS** |
 
 ---
 
@@ -48,15 +49,17 @@ The following image captures are recorded in the repository workspace directory 
 - **`playwright-sales-loading.png`**: Synchronizing loading overlays.
 - **`playwright-mvp-employee-saved.png`**: Visual verification of saved employee **“张三”** in read-only form mode with persistent right-hand Collaboration Dock.
 - **`playwright-mvp-product-saved.png`**: Visual verification of saved product **“MIM智能测量仪 (Atmik MIM-01)”** with sales price, cost price, reference, and barcode.
+- **`playwright-mvp-search-filtered.png`**: Visual verification of global text-search live-filtering results in Products workspace.
 
 ---
 
 ## 🛡️ Integration Bugs & Anomalies Resolved
 
-During MVP verification, three core integration anomalies were identified and resolved inline:
+During MVP verification, four core integration anomalies were identified and resolved inline:
 1. **Odoo Prefix Domain Parsing Error**: Python domains containing unquoted server-side variables (e.g. `allowed_company_ids`) failed to parse in JSON. This was resolved by enhancing `Domain.parseString` to string-wrap Odoo system variables and evaluating them recursively before JSON-RPC transport.
 2. **SearchView Reactive Loop**: Mounting the `SearchView` compiled node triggered `initQueryRows()`, mutating `queryRows` inside a deep-watcher and scheduling infinite recursive updates. Resolved by implementing an `isInitializing` shield that blocks execution feedback loops.
 3. **Selector Mapping Instability**: Form view widgets lacked distinct identifier tags on the root DOM, making targeted E2E automation brittle. Resolved by introducing **data-fieldname Attribute Fallthrough** inside `FormRenderer.ts`, automatically appending `data-fieldname="[field_name]"` on every root widget DOM node for robust, selector-agnostic element targeting.
+4. **Dead Global Search Input**: The top Control Panel search input collected typing inputs into the `searchQuery` ref but never triggered data reloading or combined the search string into the Odoo domain. Resolved by implementing a **debounced watch loop** in `main.ts` that triggers an asynchronous workspace reload and **compiling prefix-OR search domains** dynamically against model schemas inside `actions.ts`.
 
 ---
 
