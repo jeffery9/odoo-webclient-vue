@@ -330,7 +330,10 @@ export const SearchView = defineComponent({
       });
     };
 
+    let isInitializing = false;
+
     const initQueryRows = () => {
+      isInitializing = true;
       const fields = extractNodesByTag(props.arch, 'field');
       const newRows: Record<string, any> = {};
       fields.forEach((f: any) => {
@@ -342,6 +345,9 @@ export const SearchView = defineComponent({
         };
       });
       queryRows.value = newRows;
+      Promise.resolve().then(() => {
+        isInitializing = false;
+      });
     };
 
     onMounted(() => {
@@ -365,6 +371,7 @@ export const SearchView = defineComponent({
       customFilters,
       queryRows
     ], () => {
+      if (isInitializing) return;
       emitSearchState();
     }, { deep: true });
 

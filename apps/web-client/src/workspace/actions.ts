@@ -37,10 +37,27 @@ import {
 
 const resolveSafeDomain = async (
   model: string,
-  domain: any[],
+  rawDomain: any[],
   client: any,
   context: any
 ): Promise<any[]> => {
+  // Safe-substitute Python environment variables in the query domain
+  const domain = rawDomain.map((term) => {
+    if (Array.isArray(term)) {
+      const [field, op, val] = term;
+      let resolvedVal = val;
+      if (val === 'allowed_company_ids') {
+        resolvedVal = context?.allowed_company_ids || [context?.company_id || 1];
+      } else if (val === 'current_company_id') {
+        resolvedVal = context?.company_id || 1;
+      } else if (val === 'uid') {
+        resolvedVal = context?.uid || 1;
+      }
+      return [field, op, resolvedVal];
+    }
+    return term;
+  });
+
   const fieldCompareTuples: any[] = [];
   const standardDomain: any[] = [];
 
