@@ -1,7 +1,7 @@
 import { defineComponent, h, inject, computed } from 'vue';
 import { ACTION_MANAGER_KEY } from '../di.js';
 import { OdooCard } from '../components/OdooCard.js';
-import { OdooActivityBeacon } from '../components/OdooActivityBeacon.js';
+import { collaborationRegistry } from '../registry.js';
 
 export const KanbanRenderer = defineComponent({
   name: 'KanbanRenderer',
@@ -90,21 +90,12 @@ export const KanbanRenderer = defineComponent({
 
       const values = rec._values || rec.data || rec;
       const hasActivityField = values ? ('activity_ids' in values || 'activity_state' in values) : false;
-      if (hasActivityField) {
-        const beacon = h(OdooActivityBeacon, {
-          record: rec,
-          activity: rec.get('activity_ids') && rec.get('activity_ids').length > 0 ? {
-            id: rec.get('activity_ids')[0],
-            summary: '待跟进销售订单',
-            date_deadline: '今天',
-            status: rec.get('activity_state') || 'today'
-          } : null,
-          onActionCompleted: () => { console.log('Activity completed!'); }
-        });
+      const extraNodes = collaborationRegistry.evaluateCardDecorators(rec, hasActivityField);
 
-        return h('div', { class: 'relative' }, [
+      if (extraNodes.length > 0) {
+        return h('div', { class: 'relative o_kanban_decorated_card_container' }, [
           card,
-          h('div', { class: 'absolute top-3 right-3' }, beacon)
+          ...extraNodes
         ]);
       }
 

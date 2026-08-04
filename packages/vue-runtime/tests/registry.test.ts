@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'vitest';
-import { Registry, componentRegistry } from '../src/registry.js';
+import { Registry, componentRegistry, collaborationRegistry } from '../src/registry.js';
 import { ACTION_MANAGER_KEY, ROUTER_KEY, SESSION_KEY } from '../src/di.js';
 import { provide, inject, defineComponent, createApp } from 'vue';
 import { ActionManager } from '@odoo/sdk';
@@ -41,5 +41,37 @@ describe('Odoo Vue Component Registry & DI Bus', () => {
     expect(typeof ACTION_MANAGER_KEY).toBe('symbol');
     expect(typeof ROUTER_KEY).toBe('symbol');
     expect(typeof SESSION_KEY).toBe('symbol');
+  });
+});
+
+describe('CollaborationRegistry Decoupled Injection Pattern', () => {
+  test('should register custom row decorators and evaluate them with correct classes and styles', () => {
+    const mockRecord = { id: 1, type: 'urgent' };
+    
+    // Register custom row decorator
+    collaborationRegistry.registerRowDecorator('mock_urgent', (record) => {
+      if (record.type === 'urgent') {
+        return { class: 'text-red-600', style: 'border: 2px solid red;' };
+      }
+      return {};
+    });
+
+    const decoration = collaborationRegistry.evaluateRowDecorators(mockRecord, false);
+    expect(decoration.class).toContain('text-red-600');
+    expect(decoration.style).toContain('border: 2px solid red;');
+  });
+
+  test('should evaluate default activity row decorator correctly', () => {
+    const recordWithActivities = { activity_ids: [101] };
+    const decoration = collaborationRegistry.evaluateRowDecorators(recordWithActivities, true);
+    expect(decoration.style).toContain('background-color: #fffbeb;');
+  });
+
+  test('should evaluate default activity card decorator correctly and return OdooActivityBeacon', () => {
+    const recordWithActivities = { activity_ids: [101], get: (key: string) => [101] };
+    const cards = collaborationRegistry.evaluateCardDecorators(recordWithActivities, true);
+    expect(cards.length).toBe(1);
+    // The extra node returned should be the activity beacon VNode
+    expect(cards[0].type.name).toBe('OdooActivityBeacon');
   });
 });

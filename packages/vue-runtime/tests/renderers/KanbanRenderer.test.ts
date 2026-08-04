@@ -147,7 +147,7 @@ describe('KanbanRenderer Semantics Alignment Suite', () => {
     // With activity_ids present, it should wrap cards in an absolute-positioned container containing the beacon
     const wrapper = vnode.children[0];
     expect(wrapper.type).toBe('div');
-    expect(wrapper.props.class).toBe('relative');
+    expect(wrapper.props.class).toContain('relative');
     expect(wrapper.children[0].type).toBe(OdooCard);
     expect(wrapper.children[1].props.class).toContain('absolute');
   });

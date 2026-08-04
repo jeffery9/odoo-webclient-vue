@@ -1,5 +1,5 @@
 import { defineComponent, h, inject, ref, computed, watch, onUnmounted } from 'vue';
-import { componentRegistry } from '../registry.js';
+import { componentRegistry, collaborationRegistry } from '../registry.js';
 import { ACTION_MANAGER_KEY } from '../di.js';
 import { resolveFieldWidget } from './index.js';
 import { Expression, RecordProxy } from '@odoo/sdk';
@@ -346,17 +346,18 @@ export const ListRenderer = defineComponent({
           emptyEndTd
         ].filter(Boolean);
 
-        const decorationClasses = getRowClasses(rec);
+        const collabDecorations = collaborationRegistry.evaluateRowDecorators(rec, hasActivityField);
+        const baseDecorationClasses = getRowClasses(rec);
         const rowClass = [
-          decorationClasses,
+          baseDecorationClasses,
+          collabDecorations.class,
           'o_hover_lift',
           isRowActive ? 'o_selected_row bg-purple-50/50' : 'hover:bg-slate-50/50'
         ].filter(Boolean).join(' ');
 
-        const hasUncompletedActivity = hasActivityField && recActivities && recActivities.length > 0;
         const rowStyle = isRowActive
           ? 'cursor: pointer; transition: background-color 0.15s;'
-          : (hasUncompletedActivity ? 'cursor: pointer; transition: background-color 0.15s; background-color: #fffbeb;' : 'cursor: pointer; transition: background-color 0.15s;');
+          : `cursor: pointer; transition: background-color 0.15s; ${collabDecorations.style || ''}`;
 
         return h('tr', {
           class: rowClass,
