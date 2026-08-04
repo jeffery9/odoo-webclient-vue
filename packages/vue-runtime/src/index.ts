@@ -16,4 +16,5 @@ export * from './components/OdooChatterMessageList.js';
 export * from './components/OdooPage.js';
 export * from './components/OdooNotebook.js';
 export * from './components/OdooCollaborationDock.js';
+export * from './components/OdooActivityBeacon.js';
 
