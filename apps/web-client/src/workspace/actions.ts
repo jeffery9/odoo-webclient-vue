@@ -313,3 +313,48 @@ export const focusActivityRecord = async (activity: any, rpc: any) => {
   activeDockTab.value = 'context';
 };
 
+export const duplicateRecord = async () => {
+  const rec = selectedRecord.value;
+  if (!rec || !rec.client || !rec.id) return;
+  try {
+    const newId = await rec.client.call(rec.model, 'copy', [rec.id], { context: activeContext.value });
+    selectedRecord.value = new RecordProxy(rec.model, { id: newId }, rec.client);
+    await selectedRecord.value.read(activeContext.value);
+    readonlyMode.value = true;
+    addNotification(`Successfully duplicated record. New ID: ${newId}`, 'success');
+  } catch (err: any) {
+    addNotification(`Duplicate Error: ${err.message}`, 'error');
+    alert('Duplicate Error: ' + err.message);
+  }
+};
+
+export const archiveRecord = async () => {
+  const rec = selectedRecord.value;
+  if (!rec || !rec.client || !rec.id) return;
+  try {
+    const currentActive = rec.get('active') !== false;
+    await rec.client.write(rec.model, [rec.id], { active: !currentActive }, activeContext.value);
+    await rec.read(activeContext.value);
+    addNotification(currentActive ? 'Successfully archived record.' : 'Successfully unarchived record.', 'success');
+  } catch (err: any) {
+    addNotification(`Archive Error: ${err.message}`, 'error');
+    alert('Archive Error: ' + err.message);
+  }
+};
+
+export const deleteRecord = async () => {
+  const rec = selectedRecord.value;
+  if (!rec || !rec.client || !rec.id) return;
+  if (!confirm('Are you sure you want to delete this record?')) return;
+  try {
+    await rec.client.unlink(rec.model, [rec.id], activeContext.value);
+    addNotification('Successfully deleted record.', 'success');
+    activeViewType.value = resolveDefaultViewType(activeAction.value);
+    readonlyMode.value = true;
+    window.location.reload();
+  } catch (err: any) {
+    addNotification(`Delete Error: ${err.message}`, 'error');
+    alert('Delete Error: ' + err.message);
+  }
+};
+

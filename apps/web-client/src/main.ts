@@ -62,6 +62,10 @@ import {
   saveChanges,
   discardChanges,
   resolveDefaultViewType,
+  focusActivityRecord,
+  duplicateRecord,
+  archiveRecord,
+  deleteRecord,
 } from './workspace/actions.js';
 import { MainWorkspace } from './workspace/MainWorkspace.js';
 import { registerCoreComponents, componentRegistry, OdooDialogOutlet } from '@odoo/vue-runtime';
@@ -432,15 +436,7 @@ const App = {
                       class: 'o_notification_item',
                       style: 'cursor: pointer; padding: 12px; border-bottom: 1px solid #f1f5f9; text-align: left; display: flex; flex-direction: column; gap: 4px;',
                       onClick: () => {
-                        // Adaptive Record Dispatcher
-                        const matchedMenu = menus.value.find((m: any) => m.model === a.res_model);
-                        if (matchedMenu) {
-                          activeMenu.value = matchedMenu;
-                          activeViewType.value = 'form';
-                        }
-                        selectedRecord.value = new RecordProxy(a.res_model, { id: a.res_id });
-                        isDockOpen.value = true;
-                        activeDockTab.value = 'context';
+                        focusActivityRecord(a, activeClient.value!);
                         showActivities.value = false;
                       }
                     }, [
@@ -521,6 +517,9 @@ const App = {
             onDiscardChanges: discardChanges,
             onBackToList: () => { activeViewType.value = resolveDefaultViewType(activeAction.value); readonlyMode.value = true; },
             onSetViewType: setViewType,
+            onDuplicateRecord: duplicateRecord,
+            onArchiveRecord: archiveRecord,
+            onDeleteRecord: deleteRecord,
           }),
 
           // Workspace Render Grid

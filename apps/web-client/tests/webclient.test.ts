@@ -406,3 +406,34 @@ describe('Odoo Systray Activities Routing Suite', () => {
   });
 });
 
+import { ControlPanel } from '../src/layout/ControlPanel.js';
+
+describe('Odoo COG Dropdown Settings Context Actions Suite', () => {
+  test('should render COG gear button in form readonly mode with active record', () => {
+    const mockRecord = new RecordProxy('res.partner', { id: 42, active: true, name: 'Partner 42' });
+    const cpInstance = ControlPanel as any;
+    const renderFn = cpInstance.setup({
+      activeViewType: 'form',
+      selectedRecord: mockRecord,
+      readonlyMode: true,
+      onDuplicateRecord: vi.fn(),
+      onArchiveRecord: vi.fn(),
+      onDeleteRecord: vi.fn()
+    }, {});
+
+    const vnode = renderFn();
+    const leftSection = vnode.children[0];
+    const buttonsDiv = leftSection.children[1].children[0];
+    const buttons = buttonsDiv.children;
+    
+    expect(buttons[0].children).toBe('Edit');
+    expect(buttons[1].children).toBe('Back to List');
+    
+    const cogDropdown = buttons[2];
+    expect(cogDropdown.props.class).toBe('o_cp_cog_dropdown');
+    
+    const gearBtn = cogDropdown.children[0];
+    expect(gearBtn.children).toBe('⚙ ▽');
+  });
+});
+
