@@ -51,7 +51,14 @@ describe('GraphRenderer', () => {
     expect(header.type).toBe('div');
     expect(header.props.class).toBe('o_graph_header');
 
-    const h3 = header.children[0];
+    const h3Container = header.children[0];
+    expect(h3Container.type).toBe('div');
+    
+    const emojiSpan = h3Container.children[0];
+    expect(emojiSpan.type).toBe('span');
+    expect(emojiSpan.children).toBe('📊');
+
+    const h3 = h3Container.children[1];
     expect(h3.type).toBe('h3');
     expect(h3.children).toBe('Partner Analysis');
 
@@ -63,9 +70,9 @@ describe('GraphRenderer', () => {
     const lineToggleBtn = buttonsContainer.children[1];
     const pieToggleBtn = buttonsContainer.children[2];
 
-    expect(barToggleBtn.children).toBe('Bar Chart');
-    expect(lineToggleBtn.children).toBe('Line Chart');
-    expect(pieToggleBtn.children).toBe('Pie Chart');
+    expect(barToggleBtn.children).toBe('柱状图');
+    expect(lineToggleBtn.children).toBe('折线图');
+    expect(pieToggleBtn.children).toBe('饼状图');
 
     // 3. Canvas element assertions
     const canvas = vnode.children[1];
