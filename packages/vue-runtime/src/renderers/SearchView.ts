@@ -100,6 +100,7 @@ export const SearchView = defineComponent({
     const primaryPeriod = ref<string>('this_month');
     const customRange = ref<[Date, Date] | null>(null);
     const comparisonMode = ref<string>('none');
+    const showAdvancedPanel = ref(false);
 
     // Dynamic Custom Filters
     const customFilters = ref<{ id: string; field: string; label: string; operator: string; val: any; domain: any[] }[]>([]);
@@ -457,151 +458,169 @@ export const SearchView = defineComponent({
           })
         ]) : null,
 
-        // 5. 📅 Period Analysis & Comparison Section
-        h('div', { class: 'flex flex-col gap-2 border-t border-slate-100 pt-3' }, [
-          h('span', { class: 'text-[11px] font-semibold text-slate-500 uppercase tracking-wider flex items-center gap-1' }, '📅 统计期间与对比分析 (Period Analysis)'),
-          h('div', { class: 'flex flex-wrap gap-4 items-center' }, [
-            // Date Field selection
-            h('div', { class: 'flex items-center gap-2' }, [
-              h('span', { class: 'text-xs text-slate-400' }, '日期字段:'),
-              h(ElSelect, {
-                modelValue: compareDateField.value,
-                'onUpdate:modelValue': (val: string) => { compareDateField.value = val; },
-                size: 'small',
-                style: 'width: 140px'
-              }, {
-                default: () => [
-                  h(ElOption, { value: 'create_date', label: '创建日期' }),
-                  h(ElOption, { value: 'date', label: '业务日期' }),
-                  h(ElOption, { value: 'write_date', label: '最后更新' })
-                ]
-              })
-            ]),
-
-            // Period Selection presets
-            h('div', { class: 'flex items-center gap-2' }, [
-              h('span', { class: 'text-xs text-slate-400' }, '分析期间:'),
-              h(ElSelect, {
-                modelValue: primaryPeriod.value,
-                'onUpdate:modelValue': (val: string) => { primaryPeriod.value = val; },
-                size: 'small',
-                style: 'width: 120px'
-              }, {
-                default: () => [
-                  h(ElOption, { value: 'this_month', label: '本月' }),
-                  h(ElOption, { value: 'this_quarter', label: '本季度' }),
-                  h(ElOption, { value: 'this_year', label: '本年' }),
-                  h(ElOption, { value: 'custom', label: '自定义...' })
-                ]
-              })
-            ]),
-
-            // Custom Range DatePicker
-            primaryPeriod.value === 'custom' ? h(ElDatePicker, {
-              modelValue: customRange.value,
-              'onUpdate:modelValue': (val: any) => { customRange.value = val; },
-              type: 'daterange',
-              size: 'small',
-              rangeSeparator: '至',
-              startPlaceholder: '开始日期',
-              endPlaceholder: '结束日期',
-              style: 'width: 240px'
-            }) : null,
-
-            // Comparison mode radio buttons
-            h('div', { class: 'flex items-center gap-2 ml-auto' }, [
-              h('span', { class: 'text-xs text-slate-400' }, '期间对比:'),
-              h(ElRadioGroup, {
-                modelValue: comparisonMode.value,
-                'onUpdate:modelValue': (val: any) => { comparisonMode.value = val; },
-                size: 'small'
-              }, {
-                default: () => [
-                  h(ElRadioButton, { label: 'none' }, { default: () => '不对比' }),
-                  h(ElRadioButton, { label: 'yoy' }, { default: () => '同比 (YoY)' }),
-                  h(ElRadioButton, { label: 'mom' }, { default: () => '环比 (MoM)' })
-                ]
-              })
-            ])
+        // 4.5. Toggler Bar
+        h('div', {
+          class: 'o_adv_toggle_bar flex items-center justify-center border-t border-slate-100 pt-2 pb-1'
+        }, [
+          h('button', {
+            class: 'o_adv_toggle_btn text-xs text-slate-400 hover:text-[#714B67] hover:font-semibold transition-all cursor-pointer flex items-center gap-1 bg-white hover:bg-slate-50 border border-slate-200 px-3 py-1 rounded-full shadow-sm',
+            onClick: () => { showAdvancedPanel.value = !showAdvancedPanel.value; }
+          }, [
+            h('i', { class: showAdvancedPanel.value ? 'fa fa-chevron-up' : 'fa fa-chevron-down', style: 'font-size: 10px;' }),
+            h('span', null, showAdvancedPanel.value ? '收起高级分析与自定义筛选' : '展开高级分析与自定义筛选')
           ])
         ]),
 
-        // 6. Dynamic Custom Filter Tags Row & Add Form
-        h('div', { class: 'flex flex-col gap-2 border-t border-slate-100 pt-3' }, [
-          h('div', { class: 'flex items-center justify-between' }, [
-            h('span', { class: 'text-[11px] font-semibold text-slate-500 uppercase tracking-wider flex items-center gap-1.5' }, [
-              h('span', null, '➕ 自定义条件过滤')
-            ]),
-            h('button', {
-              class: 'text-[11px] text-slate-400 hover:text-[#714B67] hover:font-semibold font-normal transition-all cursor-pointer bg-white hover:bg-slate-50 border border-slate-200 hover:border-[#714B67] px-2 py-0.5 rounded-md shadow-sm',
-              onClick: () => { showCustomFilterForm.value = !showCustomFilterForm.value; }
-            }, showCustomFilterForm.value ? '收起表单' : '添加过滤条件')
+        // 5. Advanced Panel Card Container
+        showAdvancedPanel.value ? h('div', {
+          class: 'o_adv_panel_card bg-slate-50 border border-slate-150 rounded-xl p-4 flex flex-col gap-4 mt-1 transition-all'
+        }, [
+          // Period Analysis (original Section 5, but remove its self border-t and pt-3)
+          h('div', { class: 'flex flex-col gap-2' }, [
+            h('span', { class: 'text-[11px] font-semibold text-slate-500 uppercase tracking-wider flex items-center gap-1' }, '📅 统计期间与对比分析 (Period Analysis)'),
+            h('div', { class: 'flex flex-wrap gap-4 items-center' }, [
+              // Date Field selection
+              h('div', { class: 'flex items-center gap-2' }, [
+                h('span', { class: 'text-xs text-slate-400' }, '日期字段:'),
+                h(ElSelect, {
+                  modelValue: compareDateField.value,
+                  'onUpdate:modelValue': (val: string) => { compareDateField.value = val; },
+                  size: 'small',
+                  style: 'width: 140px'
+                }, {
+                  default: () => [
+                    h(ElOption, { value: 'create_date', label: '创建日期' }),
+                    h(ElOption, { value: 'date', label: '业务日期' }),
+                    h(ElOption, { value: 'write_date', label: '最后更新' })
+                  ]
+                })
+              ]),
+
+              // Period Selection presets
+              h('div', { class: 'flex items-center gap-2' }, [
+                h('span', { class: 'text-xs text-slate-400' }, '分析期间:'),
+                h(ElSelect, {
+                  modelValue: primaryPeriod.value,
+                  'onUpdate:modelValue': (val: string) => { primaryPeriod.value = val; },
+                  size: 'small',
+                  style: 'width: 120px'
+                }, {
+                  default: () => [
+                    h(ElOption, { value: 'this_month', label: '本月' }),
+                    h(ElOption, { value: 'this_quarter', label: '本季度' }),
+                    h(ElOption, { value: 'this_year', label: '本年' }),
+                    h(ElOption, { value: 'custom', label: '自定义...' })
+                  ]
+                })
+              ]),
+
+              // Custom Range DatePicker
+              primaryPeriod.value === 'custom' ? h(ElDatePicker, {
+                modelValue: customRange.value,
+                'onUpdate:modelValue': (val: any) => { customRange.value = val; },
+                type: 'daterange',
+                size: 'small',
+                rangeSeparator: '至',
+                startPlaceholder: '开始日期',
+                endPlaceholder: '结束日期',
+                style: 'width: 240px'
+              }) : null,
+
+              // Comparison mode radio buttons
+              h('div', { class: 'flex items-center gap-2 ml-auto' }, [
+                h('span', { class: 'text-xs text-slate-400' }, '期间对比:'),
+                h(ElRadioGroup, {
+                  modelValue: comparisonMode.value,
+                  'onUpdate:modelValue': (val: any) => { comparisonMode.value = val; },
+                  size: 'small'
+                }, {
+                  default: () => [
+                    h(ElRadioButton, { label: 'none' }, { default: () => '不对比' }),
+                    h(ElRadioButton, { label: 'yoy' }, { default: () => '同比 (YoY)' }),
+                    h(ElRadioButton, { label: 'mom' }, { default: () => '环比 (MoM)' })
+                  ]
+                })
+              ])
+            ])
           ]),
 
-          // Render active custom filter tags
-          customFilters.value.length > 0 ? h('div', { class: 'flex flex-wrap gap-2 py-1' }, 
-            customFilters.value.map((cf) => h(ElTag, {
-              key: cf.id,
-              closable: true,
-              type: 'info',
-              size: 'small',
-              onClose: () => handleRemoveCustomFilter(cf.id),
-              style: '--el-tag-hover-color: #714B67; --el-tag-text-color: #334155;'
-            }, { default: () => cf.label }))
-          ) : null,
+          // Custom Filters Form (original Section 6, with border-t and pt-3 to separate from period analysis inside the card)
+          h('div', { class: 'flex flex-col gap-2 border-t border-slate-200 pt-3' }, [
+            h('div', { class: 'flex items-center justify-between' }, [
+              h('span', { class: 'text-[11px] font-semibold text-slate-500 uppercase tracking-wider flex items-center gap-1.5' }, [
+                h('span', null, '➕ 自定义条件过滤')
+              ]),
+              h('button', {
+                class: 'text-[11px] text-slate-400 hover:text-[#714B67] hover:font-semibold font-normal transition-all cursor-pointer bg-white hover:bg-slate-50 border border-slate-200 hover:border-[#714B67] px-2 py-0.5 rounded-md shadow-sm',
+                onClick: () => { showCustomFilterForm.value = !showCustomFilterForm.value; }
+              }, showCustomFilterForm.value ? '收起表单' : '添加过滤条件')
+            ]),
 
-          // Render collapsible dynamic custom filter form
-          showCustomFilterForm.value ? h('div', {
-            class: 'flex flex-wrap items-center gap-2 bg-slate-50 p-3 rounded-lg border border-slate-150'
-          }, [
-            // Field Select
-            h(ElSelect, {
-              modelValue: newFilterField.value,
-              'onUpdate:modelValue': (v: string) => { newFilterField.value = v; },
-              size: 'small',
-              style: 'width: 140px'
-            }, {
-              default: () => Object.entries(customFieldLabels).map(([k, label]) => h(ElOption, { value: k, label }))
-            }),
+            // Render active custom filter tags
+            customFilters.value.length > 0 ? h('div', { class: 'flex flex-wrap gap-2 py-1' }, 
+              customFilters.value.map((cf) => h(ElTag, {
+                key: cf.id,
+                closable: true,
+                type: 'info',
+                size: 'small',
+                onClose: () => handleRemoveCustomFilter(cf.id),
+                style: '--el-tag-hover-color: #714B67; --el-tag-text-color: #334155;'
+              }, { default: () => cf.label }))
+            ) : null,
 
-            // Operator Select
-            h(ElSelect, {
-              modelValue: newFilterOperator.value,
-              'onUpdate:modelValue': (v: string) => { newFilterOperator.value = v; },
-              size: 'small',
-              style: 'width: 90px'
-            }, {
-              default: () => [
-                h(ElOption, { value: '=', label: '等于 (=)' }),
-                h(ElOption, { value: '!=', label: '不等于 (!=)' }),
-                h(ElOption, { value: '>', label: '大于 (>)' }),
-                h(ElOption, { value: '<', label: '小于 (<)' }),
-                h(ElOption, { value: 'like', label: '包含 (like)' })
-              ]
-            }),
-
-            // Value input
-            h(ElInput, {
-              modelValue: newFilterValue.value,
-              'onUpdate:modelValue': (v: string) => { newFilterValue.value = v; },
-              placeholder: '输入过滤数值...',
-              size: 'small',
-              style: 'width: 160px',
-              onKeyup: (e: KeyboardEvent) => {
-                if (e.key === 'Enter') handleAddCustomFilter();
-              }
-            }),
-
-            // Submit Button
-            h('button', {
-              class: 'px-3 py-1 bg-[#714B67] hover:bg-[#5f3b55] text-white rounded text-xs font-semibold cursor-pointer shadow-sm flex items-center gap-1.5 transition-colors',
-              onClick: handleAddCustomFilter
+            // Render collapsible dynamic custom filter form
+            showCustomFilterForm.value ? h('div', {
+              class: 'flex flex-wrap items-center gap-2 bg-slate-50 p-3 rounded-lg border border-slate-150'
             }, [
-              h('i', { class: 'fa fa-plus' }),
-              h('span', null, '确认添加')
-            ])
-          ]) : null
-        ])
+              // Field Select
+              h(ElSelect, {
+                modelValue: newFilterField.value,
+                'onUpdate:modelValue': (v: string) => { newFilterField.value = v; },
+                size: 'small',
+                style: 'width: 140px'
+              }, {
+                default: () => Object.entries(customFieldLabels).map(([k, label]) => h(ElOption, { value: k, label }))
+              }),
+
+              // Operator Select
+              h(ElSelect, {
+                modelValue: newFilterOperator.value,
+                'onUpdate:modelValue': (v: string) => { newFilterOperator.value = v; },
+                size: 'small',
+                style: 'width: 90px'
+              }, {
+                default: () => [
+                  h(ElOption, { value: '=', label: '等于 (=)' }),
+                  h(ElOption, { value: '!=', label: '不等于 (!=)' }),
+                  h(ElOption, { value: '>', label: '大于 (>)' }),
+                  h(ElOption, { value: '<', label: '小于 (<)' }),
+                  h(ElOption, { value: 'like', label: '包含 (like)' })
+                ]
+              }),
+
+              // Value input
+              h(ElInput, {
+                modelValue: newFilterValue.value,
+                'onUpdate:modelValue': (v: string) => { newFilterValue.value = v; },
+                placeholder: '输入过滤数值...',
+                size: 'small',
+                style: 'width: 160px',
+                onKeyup: (e: KeyboardEvent) => {
+                  if (e.key === 'Enter') handleAddCustomFilter();
+                }
+              }),
+
+              // Submit Button
+              h('button', {
+                class: 'px-3 py-1 bg-[#714B67] hover:bg-[#5f3b55] text-white rounded text-xs font-semibold cursor-pointer shadow-sm flex items-center gap-1.5 transition-colors',
+                onClick: handleAddCustomFilter
+              }, [
+                h('i', { class: 'fa fa-plus' }),
+                h('span', null, '确认添加')
+              ])
+            ]) : null
+          ])
+        ]) : null
       ]);
     };
   }

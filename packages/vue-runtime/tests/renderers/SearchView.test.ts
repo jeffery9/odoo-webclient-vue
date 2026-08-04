@@ -91,4 +91,44 @@ describe('SearchView and SearchPanelRenderer', () => {
     expect(momStart).toBe('2026-07-01');
     expect(momEnd).toBe('2026-07-31');
   });
+
+  test('should initialize with collapsed advanced panel and toggle visibility upon click', () => {
+    const arch = {
+      tag: 'search',
+      children: [
+        { tag: 'field', attrs: { name: 'name', string: 'Name' } }
+      ]
+    };
+    const fieldValues = { name: '' };
+    const cpInstance = SearchView as any;
+    const renderFn = cpInstance.setup({
+      arch,
+      fieldValues,
+      activeFilters: [],
+      activeGroupBys: []
+    }, {});
+
+    // 1. Initial State: showAdvancedPanel is false.
+    let vnode = renderFn();
+
+    expect(vnode.children[4].props.class).toContain('o_adv_toggle_bar');
+    const toggleBtn = vnode.children[4].children[0];
+    expect(toggleBtn.props.class).toContain('o_adv_toggle_btn');
+    expect(toggleBtn.children[1].children).toBe('展开高级分析与自定义筛选');
+
+    // Advanced panel card should be null initially
+    expect(vnode.children[5]).toBeNull();
+
+    // 2. Click the expand button to toggle it
+    toggleBtn.props.onClick();
+
+    // 3. Expanded State: showAdvancedPanel is true.
+    vnode = renderFn();
+    const updatedToggleBtn = vnode.children[4].children[0];
+    expect(updatedToggleBtn.children[1].children).toBe('收起高级分析与自定义筛选');
+
+    const expandedPanel = vnode.children[5];
+    expect(expandedPanel).not.toBeNull();
+    expect(expandedPanel.props.class).toContain('o_adv_panel_card');
+  });
 });
