@@ -21,6 +21,7 @@ import { FieldHandle } from './FieldHandle.js';
 import { FieldTag } from './FieldTag.js';
 import { FieldAvatar } from './FieldAvatar.js';
 import { FieldIcon } from './FieldIcon.js';
+import { OdooDomainEditor } from '../components/OdooDomainEditor.js';
 
 export * from './FieldChar.js';
 export * from './FieldText.js';
@@ -74,4 +75,5 @@ export function registerCoreComponents() {
   componentRegistry.add('statusbar', FieldStatusbar);
   componentRegistry.add('font_awesome', FieldIcon);
   componentRegistry.add('icon', FieldIcon);
+  componentRegistry.add('domain_editor', OdooDomainEditor);
 }

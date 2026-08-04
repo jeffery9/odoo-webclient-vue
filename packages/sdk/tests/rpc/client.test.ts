@@ -148,4 +148,65 @@ describe('Odoo RPC Client & Batching', () => {
 
     expect(body.params.csrf_token).toBe('test_csrf_token_12345');
   });
+
+  test('should trigger onWarning callback when standard warning envelope is in response result', async () => {
+    const client = new RPCClient({ endpoint: 'http://localhost:8069' });
+    const warningSpy = vi.fn();
+    client.onWarning = warningSpy;
+
+    const mockResponse = {
+      jsonrpc: '2.0',
+      id: 1,
+      result: {
+        value: { name: 'New value' },
+        warning: { title: 'Invalid quantity', message: 'You cannot sell negative quantities.' }
+      }
+    };
+
+    (fetch as any).mockResolvedValueOnce({
+      ok: true,
+      json: async () => mockResponse
+    });
+
+    const result = await client.call('sale.order.line', 'onchange', [], {});
+    expect(result.value).toEqual({ name: 'New value' });
+    expect(warningSpy).toHaveBeenCalledTimes(1);
+    expect(warningSpy).toHaveBeenCalledWith({
+      title: 'Invalid quantity',
+      message: 'You cannot sell negative quantities.'
+    });
+  });
+
+  test('should trigger onWarning callback in batch flush loop', async () => {
+    const client = new RPCClient({ endpoint: 'http://localhost:8069', batch: true });
+    const warningSpy = vi.fn();
+    client.onWarning = warningSpy;
+
+    (fetch as any).mockImplementationOnce(async (url: string, options: any) => {
+      const requests = JSON.parse(options.body);
+      const mockBatchResponse = requests.map((req: any, index: number) => ({
+        jsonrpc: '2.0',
+        id: req.id,
+        result: {
+          value: { id: index + 1 },
+          warning: index === 0 ? { title: 'Batch Warn', message: 'Warning Message' } : null
+        }
+      }));
+      return {
+        ok: true,
+        json: async () => mockBatchResponse
+      };
+    });
+
+    const promiseA = client.call('res.partner', 'write', [[1], {}], {});
+    const promiseB = client.call('res.partner', 'write', [[2], {}], {});
+
+    await Promise.all([promiseA, promiseB]);
+
+    expect(warningSpy).toHaveBeenCalledTimes(1);
+    expect(warningSpy).toHaveBeenCalledWith({
+      title: 'Batch Warn',
+      message: 'Warning Message'
+    });
+  });
 });

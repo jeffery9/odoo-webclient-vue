@@ -2,6 +2,7 @@ import { describe, test, expect, vi } from 'vitest';
 import { FormRenderer, resolveFieldWidget } from '../../src/renderers/index.js';
 import { componentRegistry } from '../../src/registry.js';
 import { FieldChar } from '../../src/widgets/index.js';
+import { OdooChatter } from '../../src/components/OdooChatter.js';
 import { RecordProxy } from '@odoo/sdk';
 
 describe('FormRenderer', () => {
@@ -171,5 +172,165 @@ describe('FormRenderer', () => {
     expect(resolved).toBe('char');
     expect(spy).toHaveBeenCalled();
     spy.mockRestore();
+  });
+
+  test('should compile collapsible column-flex grids and notebook swipers under emulated mobile query', () => {
+    // 1. Emulate Mobile Environment
+    (global as any).window = {
+      matchMedia: (query: string) => ({
+        matches: true,
+        addEventListener: () => {},
+        removeEventListener: () => {}
+      })
+    } as any;
+
+    const formArch = {
+      type: 'form',
+      children: [
+        {
+          tag: 'sheet',
+          children: [
+            {
+              tag: 'group', // Inner group
+              children: [
+                { tag: 'field', attrs: { name: 'name' } }
+              ]
+            },
+            {
+              tag: 'notebook',
+              children: [
+                { tag: 'page', attrs: { string: 'Notes' }, children: [] }
+              ]
+            }
+          ]
+        }
+      ]
+    };
+
+    const record = new RecordProxy('res.partner', { id: 1, name: 'John' });
+    const formInstance = FormRenderer as any;
+
+    const renderFn = formInstance.setup({ arch: formArch, record }, {});
+    const vnode = renderFn();
+
+    const sheetBg = vnode.children[0];
+    const sheetDiv = sheetBg.children[0];
+
+    // Inner group should render as a vertical flex column in mobile mode
+    const groupDiv = sheetDiv.children[0];
+    expect(groupDiv.props.class).toBe('o_inner_group');
+    expect(groupDiv.props.style).toContain('display: flex; flex-direction: column; gap: 10px;');
+
+    // Cleanup mock environment
+    delete (global as any).window;
+  });
+
+  test('should compile responsive chatter drawers and transition layouts', () => {
+    const formArch = {
+      type: 'form',
+      children: [
+        {
+          tag: 'sheet',
+          children: [
+            { tag: 'div', attrs: { class: 'oe_chatter' }, children: [] }
+          ]
+        }
+      ]
+    };
+
+    const record = new RecordProxy('res.partner', { id: 1, name: 'John' });
+    const formInstance = FormRenderer as any;
+
+    const renderFn = formInstance.setup({ arch: formArch, record }, {});
+    const vnode = renderFn();
+
+    const sheetBg = vnode.children[0];
+    const sheetDiv = sheetBg.children[0];
+
+    // Chatter returns [triggerButton, drawerPanel] which gets flattened into sheetDiv children list
+    const triggerNode = sheetDiv.children[0];
+    const drawerNode = sheetDiv.children[1];
+    expect(triggerNode.props.class).toContain('o_stat_button');
+    expect(drawerNode.type).toBe(OdooChatter);
+    expect(drawerNode.props.record).toBe(record);
+  });
+
+  test('should compile standalone separator and float oe_avatar fields successfully', () => {
+    const formArch = {
+      type: 'form',
+      children: [
+        {
+          tag: 'sheet',
+          children: [
+            { tag: 'field', attrs: { name: 'name', class: 'oe_avatar' }, children: [] },
+            { tag: 'separator', attrs: { string: 'Additional Settings' }, children: [] }
+          ]
+        }
+      ]
+    };
+
+    const record = new RecordProxy('res.partner', { id: 1, name: 'John' });
+    const formInstance = FormRenderer as any;
+
+    const renderFn = formInstance.setup({ arch: formArch, record }, {});
+    const vnode = renderFn();
+
+    const sheetBg = vnode.children[0];
+    const sheetDiv = sheetBg.children[0];
+
+    // Check oe_avatar wrapper
+    const avatarWrapper = sheetDiv.children[0];
+    expect(avatarWrapper.type).toBe('div');
+    expect(avatarWrapper.props.class).toBe('oe_avatar');
+    expect(avatarWrapper.props.style).toContain('float: right');
+
+    // Check separator element
+    const separatorDiv = sheetDiv.children[1];
+    expect(separatorDiv.type).toBe('div');
+    expect(separatorDiv.props.class).toBe('o_horizontal_separator');
+    expect(separatorDiv.children).toBe('Additional Settings');
+  });
+
+  test('should compile oe_title headings and semantic HTML tags in FormRenderer', () => {
+    const formArch = {
+      type: 'form',
+      children: [
+        {
+          tag: 'sheet',
+          children: [
+            {
+              tag: 'div',
+              attrs: { class: 'oe_title' },
+              children: [
+                { tag: 'label', attrs: { string: 'Customer Name' }, children: [] },
+                { tag: 'h1', children: [{ tag: 'field', attrs: { name: 'name' }, children: [] }] }
+              ]
+            }
+          ]
+        }
+      ]
+    };
+
+    const record = new RecordProxy('res.partner', { id: 1, name: 'John Doe' });
+    const formInstance = FormRenderer as any;
+
+    const renderFn = formInstance.setup({ arch: formArch, record }, {});
+    const vnode = renderFn();
+
+    const sheetBg = vnode.children[0];
+    const sheetDiv = sheetBg.children[0];
+
+    const oeTitleDiv = sheetDiv.children[0];
+    expect(oeTitleDiv.type).toBe('div');
+    expect(oeTitleDiv.props.class).toBe('oe_title');
+    expect(oeTitleDiv.props.style).toContain('display: flex');
+
+    const labelNode = oeTitleDiv.children[0];
+    expect(labelNode.type).toBe('label');
+    expect(labelNode.props.style).toContain('text-transform: uppercase');
+
+    const h1Node = oeTitleDiv.children[1];
+    expect(h1Node.type).toBe('h1');
+    expect(h1Node.props.style).toContain('font-size: 28px');
   });
 });

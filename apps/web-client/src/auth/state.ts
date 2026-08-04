@@ -1,5 +1,6 @@
 import { ref } from 'vue';
 import { RPCClient, SessionManager, OdooBusClient } from '@odoo/sdk';
+import { showWarningDialog } from '@odoo/vue-runtime';
 import { getSavedConfig, saveConfig } from '../config.js';
 import { addNotification } from '../layout/notification.js';
 import { loadCompaniesFromSession } from './company.js';
@@ -31,6 +32,9 @@ export const handleConnect = async (onSuccess: (client: RPCClient) => Promise<vo
   isConnecting.value = true;
   try {
     const client = new RPCClient({ endpoint: hostUrl.value });
+    client.onWarning = (warning) => {
+      showWarningDialog(warning);
+    };
     const session = new SessionManager(client);
     await session.login(dbName.value, username.value, password.value);
 
@@ -70,6 +74,9 @@ export const handleAddonAutoLogin = async (onSuccess: (client: RPCClient) => Pro
   isConnecting.value = true;
   try {
     const relativeClient = new RPCClient({ endpoint: window.location.origin });
+    relativeClient.onWarning = (warning) => {
+      showWarningDialog(warning);
+    };
     await onSuccess(relativeClient);
 
     activeClient.value = relativeClient;

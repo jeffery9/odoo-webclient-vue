@@ -1,5 +1,5 @@
 import { defineComponent, h } from 'vue';
-import { ListRenderer, CardRenderer } from '../renderers/index.js';
+import { ListRenderer, KanbanRenderer } from '../renderers/index.js';
 import { viewRegistry } from '../registry.js';
 
 export const FieldOne2many = defineComponent({
@@ -13,7 +13,7 @@ export const FieldOne2many = defineComponent({
   setup(props) {
     return () => {
       const treeNode = (props.subViews || []).find((v: any) => v.tag === 'tree' || v.tag === 'list');
-      const cardNode = (props.subViews || []).find((v: any) => v.tag === 'card');
+      const cardNode = (props.subViews || []).find((v: any) => v.tag === 'card' || v.tag === 'kanban');
       const val = props.record?.get(props.name) || [];
       const childRecords = Array.isArray(val) ? val : [];
 
@@ -36,7 +36,7 @@ export const FieldOne2many = defineComponent({
       }
 
       if (cardNode) {
-        return h(CardRenderer, { arch: cardNode, records: childRecords });
+        return h(KanbanRenderer, { arch: cardNode, records: childRecords });
       }
     };
   }

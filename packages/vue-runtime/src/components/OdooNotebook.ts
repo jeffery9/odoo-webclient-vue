@@ -1,7 +1,9 @@
-import { defineComponent, h, ref } from 'vue';
+import { defineComponent, h, ref, onMounted, getCurrentInstance } from 'vue';
 import { Modifier } from '@odoo/sdk';
+import { OdooPage } from './OdooPage.js';
 
 export const OdooNotebook = defineComponent({
+  name: 'OdooNotebook',
   props: {
     node: { type: Object, required: true },
     renderNode: { type: Function, required: true },
@@ -9,6 +11,25 @@ export const OdooNotebook = defineComponent({
   },
   setup(props) {
     const activeIndex = ref(0);
+    const isMobile = ref(false);
+
+    if (typeof window !== 'undefined') {
+      const media = window.matchMedia('(max-width: 768px)');
+      isMobile.value = media.matches;
+    }
+
+    if (getCurrentInstance()) {
+      onMounted(() => {
+        if (typeof window !== 'undefined') {
+          const media = window.matchMedia('(max-width: 768px)');
+          isMobile.value = media.matches;
+          media.addEventListener('change', (e) => {
+            isMobile.value = e.matches;
+          });
+        }
+      });
+    }
+
     return () => {
       const allPages = (props.node.children || []).filter((c: any) => c.tag === 'page');
       
@@ -46,17 +67,19 @@ export const OdooNotebook = defineComponent({
       });
 
       const activePage = visiblePages[activeIndex.value];
-      const activePageContent = activePage ? props.renderNode(activePage) : null;
+      const activePageContent = activePage
+        ? h(OdooPage, { node: activePage, renderNode: props.renderNode })
+        : null;
 
       return h('div', { class: 'o_notebook', style: 'margin-top: 24px; display: flex; flex-direction: column; width: 100%;' }, [
         h('ul', {
-          class: 'o_notebook_headers',
-          style: 'display: flex; list-style: none; margin: 0; padding: 0; border-bottom: 1px solid #dee2e6; flex-wrap: wrap;'
+          class: ['o_notebook_headers', isMobile.value ? 'o_swiper_tabs' : ''].filter(Boolean).join(' '),
+          style: `display: flex; list-style: none; margin: 0; padding: 0; border-bottom: 1px solid #dee2e6; ${isMobile.value ? '' : 'flex-wrap: wrap;'}`
         }, headers),
         h('div', {
           class: 'o_notebook_content',
           style: 'padding: 16px 0; width: 100%; box-sizing: border-box;'
-        }, activePageContent)
+        }, activePageContent || undefined)
       ]);
     };
   }

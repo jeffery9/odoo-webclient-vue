@@ -145,3 +145,32 @@ export const OdooDialogOutlet = defineComponent({
     };
   }
 });
+
+// Reusable Simple Alert/Warning Component
+export const OdooWarningContent = defineComponent({
+  name: 'OdooWarningContent',
+  props: {
+    message: { type: String, required: true }
+  },
+  setup(props) {
+    return () => h('div', { class: 'flex items-start gap-4 p-2' }, [
+      h('i', { class: 'fa fa-exclamation-triangle text-amber-500', style: 'font-size: 24px; margin-top: 2px;' }),
+      h('div', { class: 'flex flex-col gap-1 text-left' }, [
+        h('p', { class: 'text-sm text-slate-600 leading-relaxed font-medium whitespace-pre-line' }, props.message)
+      ])
+    ]);
+  }
+});
+
+// Helper to open warning overlay modals
+export const showWarningDialog = (warning: { title?: string; message: string }) => {
+  dialogService.open({
+    id: `warning_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`,
+    title: warning.title || '⚠️ 警告提示',
+    size: 'sm',
+    component: OdooWarningContent,
+    props: { message: warning.message },
+    confirmLabel: '我知道了',
+    cancelLabel: '关闭'
+  });
+};

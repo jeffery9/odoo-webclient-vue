@@ -1,9 +1,10 @@
-import { defineComponent, h, inject } from 'vue';
+import { defineComponent, h, inject, ref, onMounted, getCurrentInstance } from 'vue';
 import { Modifier } from '@odoo/sdk';
 import { componentRegistry } from '../registry.js';
 import { ACTION_MANAGER_KEY } from '../di.js';
-import { OdooNotebook } from './OdooNotebook.js';
+import { OdooNotebook } from '../components/OdooNotebook.js';
 import { resolveFieldWidget } from './index.js';
+import { OdooChatter } from '../components/OdooChatter.js';
 
 export const FormRenderer = defineComponent({
   props: {
@@ -14,6 +15,25 @@ export const FormRenderer = defineComponent({
   },
   setup(props) {
     const actionManager = inject(ACTION_MANAGER_KEY) as any;
+    const isMobile = ref(false);
+    const isChatterOpen = ref(false);
+
+    if (typeof window !== 'undefined') {
+      const media = window.matchMedia('(max-width: 768px)');
+      isMobile.value = media.matches;
+    }
+
+    if (getCurrentInstance()) {
+      onMounted(() => {
+        if (typeof window !== 'undefined') {
+          const media = window.matchMedia('(max-width: 768px)');
+          isMobile.value = media.matches;
+          media.addEventListener('change', (e) => {
+            isMobile.value = e.matches;
+          });
+        }
+      });
+    }
 
     const getModifiers = (node: any) => {
       if (!node || !node.attrs) {
@@ -116,6 +136,14 @@ export const FormRenderer = defineComponent({
         }, stringVal);
       }
 
+      if (node.tag === 'separator') {
+        const stringVal = node.attrs?.string || '';
+        return h('div', {
+          class: 'o_horizontal_separator',
+          style: 'width: 100%; border-bottom: 1.5px solid #714B67; color: #714B67; font-size: 14px; font-weight: 600; padding-bottom: 4px; margin-top: 20px; margin-bottom: 12px; text-align: left;'
+        }, stringVal);
+      }
+
       if (node.tag === 'sheet') {
         const children = (node.children || []).map((c: any) => renderNode(c, false, isReadonly)).flat().filter(Boolean);
         return h('div', { class: 'o_form_sheet_bg', style: 'padding: 16px; background-color: #f8fafc; border-radius: 8px; width: 100%; box-sizing: border-box;' }, [
@@ -136,7 +164,9 @@ export const FormRenderer = defineComponent({
         // 2. Col/Span dynamic grid columns calculations
         const colVal = Number(node.attrs?.col || 2);
         const repeatingPairs = Math.max(1, Math.floor(colVal / 2));
-        const gridStyle = isOuter ? 'display: flex; gap: 24px; width: 100%; flex-wrap: wrap;' : `display: grid; grid-template-columns: repeat(${repeatingPairs}, minmax(120px, auto) 1fr); gap: 8px 16px; align-items: center; width: 100%; margin-bottom: 16px;`;
+        const gridStyle = isMobile.value
+          ? (isOuter ? 'display: flex; flex-direction: column; gap: 16px; width: 100%;' : 'display: flex; flex-direction: column; gap: 10px; width: 100%; margin-bottom: 16px;')
+          : (isOuter ? 'display: flex; gap: 24px; width: 100%; flex-wrap: wrap;' : `display: grid; grid-template-columns: repeat(${repeatingPairs}, minmax(120px, auto) 1fr); gap: 8px 16px; align-items: center; width: 100%; margin-bottom: 16px;`);
 
         return h('div', {
           class: isOuter ? 'o_group' : 'o_inner_group',
@@ -196,49 +226,47 @@ export const FormRenderer = defineComponent({
 
       if (node.tag === 'div' && node.attrs?.class === 'oe_title') {
         const children = (node.children || []).map((c: any) => renderNode(c, false, isReadonly)).flat().filter(Boolean);
-        return h('div', { class: 'oe_title', style: 'margin-bottom: 16px;' }, children);
+        return h('div', {
+          class: 'oe_title',
+          style: 'margin-bottom: 24px; display: flex; flex-direction: column; gap: 4px; width: 100%; text-align: left; align-items: flex-start;'
+        }, children);
+      }
+
+      const HTML_SEMANTIC_TAGS = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'span', 'p', 'strong', 'em', 'small', 'b', 'i', 'label'];
+      if (HTML_SEMANTIC_TAGS.includes(node.tag)) {
+        const children = (node.children || []).map((c: any) => renderNode(c, false, isReadonly)).flat().filter(Boolean);
+        const cls = node.attrs?.class || '';
+        
+        let extraStyle = '';
+        if (node.tag === 'h1') {
+          extraStyle = 'font-size: 28px; font-weight: 700; color: #1e293b; line-height: 1.2; letter-spacing: -0.02em; margin-top: 4px; margin-bottom: 4px;';
+        } else if (node.tag === 'h2') {
+          extraStyle = 'font-size: 20px; font-weight: 600; color: #334155; margin-top: 4px; margin-bottom: 4px;';
+        } else if (node.tag === 'label') {
+          extraStyle = 'font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b;';
+        }
+
+        return h(node.tag, { class: cls, style: extraStyle }, children.length > 0 ? children : (node.attrs?.string || ''));
       }
 
       if (node.tag === 'div' && node.attrs?.class?.includes('oe_chatter')) {
-        return h('div', {
-          class: 'oe_chatter border-t border-slate-200 mt-8 pt-6',
-          style: 'display: flex; flex-direction: column; gap: 16px; width: 100%; background: #f8fafc; padding: 24px; border-radius: 8px; box-sizing: border-box; text-align: left;'
+        const triggerButton = h('button', {
+          class: 'o_stat_button o_hover_lift',
+          style: 'position: fixed; bottom: 24px; right: 24px; z-index: 200; background: #714B67; color: white; border: none; border-radius: 9999px; padding: 12px 20px; font-weight: 600; cursor: pointer; box-shadow: 0 4px 14px rgba(113,75,103,0.3); font-size: 13px; display: flex; align-items: center; gap: 8px;',
+          onClick: () => { isChatterOpen.value = !isChatterOpen.value; }
         }, [
-          h('div', { class: 'flex items-center gap-4 border-b border-slate-100 pb-3', style: 'display: flex; align-items: center; width: 100%;' }, [
-            h('span', { class: 'font-bold text-slate-800 text-sm flex items-center gap-1.5', style: 'display: flex; align-items: center; gap: 6px; font-weight: 600; font-size: 14px;' }, [
-              h('i', { class: 'fa fa-comments', style: 'color: #714B67;' }),
-              h('span', null, '✉️ 历史消息与沟通日志 (Chatter Thread)')
-            ]),
-            h('button', {
-              class: 'text-xs px-2.5 py-1 bg-white hover:bg-slate-50 border border-slate-200 rounded font-semibold cursor-pointer flex items-center gap-1 text-slate-600',
-              style: 'margin-left: auto; background: white; border: 1px solid #cbd5e1; padding: 4px 10px; border-radius: 4px; font-size: 11px; font-weight: 500; cursor: pointer; display: flex; align-items: center; gap: 4px;',
-              onClick: () => alert('Mocking: Send Message')
-            }, [
-              h('i', { class: 'fa fa-envelope-o' }),
-              h('span', null, '写信 / 发送消息')
-            ]),
-            h('button', {
-              class: 'text-xs px-2.5 py-1 bg-white hover:bg-slate-50 border border-slate-200 rounded font-semibold cursor-pointer flex items-center gap-1 text-slate-600',
-              style: 'background: white; border: 1px solid #cbd5e1; padding: 4px 10px; border-radius: 4px; font-size: 11px; font-weight: 500; cursor: pointer; display: flex; align-items: center; gap: 4px;',
-              onClick: () => alert('Mocking: Log Note')
-            }, [
-              h('i', { class: 'fa fa-pencil' }),
-              h('span', null, '记录备注')
-            ])
-          ]),
-          h('div', { class: 'flex flex-col gap-3', style: 'display: flex; flex-direction: column; gap: 12px; width: 100%;' }, [
-            h('div', { class: 'bg-white p-3 rounded-lg border border-slate-150 shadow-sm flex gap-3', style: 'background: white; padding: 12px; border-radius: 8px; border: 1px solid #e2e8f0; display: flex; gap: 12px;' }, [
-              h('div', { class: 'w-8 h-8 rounded-full bg-[#714B67] text-white flex items-center justify-center font-bold text-xs', style: 'width: 32px; height: 32px; border-radius: 50%; background: #714B67; color: white; display: flex; align-items: center; justify-content: center; font-weight: bold; font-size: 12px;' }, 'A'),
-              h('div', { class: 'flex flex-col gap-1', style: 'display: flex; flex-direction: column; gap: 4px;' }, [
-                h('div', { class: 'flex items-center gap-2', style: 'display: flex; align-items: center; gap: 8px;' }, [
-                  h('span', { class: 'font-semibold text-xs text-slate-800', style: 'font-weight: 600; font-size: 12px; color: #1e293b;' }, 'Administrator'),
-                  h('span', { class: 'text-[10px] text-slate-400', style: 'font-size: 10px; color: #94a3b8;' }, '10分钟前')
-                ]),
-                h('p', { class: 'text-xs text-slate-600 margin-0', style: 'font-size: 12px; color: #475569; margin: 0;' }, '创建了此单据。状态自动流转为「草稿」状态。')
-              ])
-            ])
-          ])
+          h('i', { class: 'fa fa-comments' }),
+          h('span', null, `沟通日志`)
         ]);
+
+        const drawerPanel = h(OdooChatter, {
+          record: props.record,
+          isMobile: isMobile.value,
+          isOpen: isChatterOpen.value,
+          onClose: () => { isChatterOpen.value = false; }
+        });
+
+        return [triggerButton, drawerPanel];
       }
 
       if (node.tag === 'field') {
@@ -291,30 +319,38 @@ export const FormRenderer = defineComponent({
           class: ev.required ? 'o_required_modifier' : ''
         });
 
+        const isAvatar = node.attrs?.class?.includes('oe_avatar');
+        const finalFieldVnode = isAvatar
+          ? h('div', {
+              class: 'oe_avatar',
+              style: 'float: right; width: 90px; height: 90px; margin-left: auto; margin-bottom: 16px; border-radius: 6px; border: 1px dashed #cbd5e1; display: flex; align-items: center; justify-content: center; background: #f8fafc; overflow: hidden;'
+            }, [fieldVnode])
+          : fieldVnode;
+
         const colspanVal = Number(node.attrs?.colspan || 2);
         const hasNoLabel = node.attrs?.nolabel === '1' || node.attrs?.nolabel === 'true';
 
         if (isGrid) {
           if (hasNoLabel) {
             if (colspanVal > 2) {
-              return h('div', { style: `grid-column: span ${colspanVal}; width: 100%;` }, [fieldVnode]);
+              return h('div', { style: `grid-column: span ${colspanVal}; width: 100%;` }, [finalFieldVnode]);
             } else {
-              return fieldVnode;
+              return finalFieldVnode;
             }
           } else {
             const labelString = node.attrs?.string || props.fields?.[name]?.string || name;
             const labelVnode = h('label', { class: 'o_form_label', style: 'font-weight: 600; color: #475569; font-size: 13px; text-align: left;' }, labelString);
             
             if (colspanVal > 2) {
-              const inputWrapper = h('div', { style: `grid-column: span ${colspanVal - 1}; width: 100%;` }, [fieldVnode]);
+              const inputWrapper = h('div', { style: `grid-column: span ${colspanVal - 1}; width: 100%;` }, [finalFieldVnode]);
               return [labelVnode, inputWrapper];
             } else {
-              return [labelVnode, fieldVnode];
+              return [labelVnode, finalFieldVnode];
             }
           }
         }
 
-        return fieldVnode;
+        return finalFieldVnode;
       }
 
       if (node.tag === 'div') {

@@ -867,6 +867,43 @@
         border-color: #714B67;
       }
 
+      /* Notion & Linear Minimalist Style Tokens */
+      :root {
+        --el-color-primary: #714B67;
+      }
+      .o_notion_card {
+        background: rgba(255, 255, 255, 0.85);
+        backdrop-filter: blur(12px);
+        border: 1px solid #f1f5f9;
+        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.02);
+      }
+      .o_hover_lift {
+        transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.2s ease;
+      }
+      .o_hover_lift:hover {
+        transform: translateY(-1.5px) translateZ(0);
+        box-shadow: 0 6px 16px rgba(0, 0, 0, 0.04);
+      }
+      /* Horizontal Swiper for mobile tab lists */
+      .o_swiper_tabs {
+        display: flex;
+        flex-wrap: nowrap !important;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+        scrollbar-width: none; /* Hide standard scrollbar Firefox */
+      }
+      .o_swiper_tabs::-webkit-scrollbar {
+        display: none; /* Hide Chrome/Safari scrollbars */
+      }
+      /* Mobile Sticky Column */
+      .o_sticky_first_col {
+        position: sticky !important;
+        left: 0;
+        background: white;
+        z-index: 10;
+        box-shadow: 2px 0 8px rgba(0,0,0,0.03);
+      }
+
       /* ========================================================================= */
       /* 📱 MOBILE RESPONSIVE MEDIA QUERIES (响应式移动端支持)                       */
       /* ========================================================================= */

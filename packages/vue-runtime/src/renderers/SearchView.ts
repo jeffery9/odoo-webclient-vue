@@ -373,6 +373,69 @@ export const SearchView = defineComponent({
       const filters = odooFilters.value;
       const groupBys = odooGroupBys.value;
 
+      // Compile active facet badges
+      const filterBadges = (props.activeFilters || []).map((filterName: any) => {
+        const filterNode = odooFilters.value.find((f: any) => f.attrs.name === filterName);
+        const label = filterNode ? (filterNode.attrs.string || filterNode.attrs.name) : filterName;
+        return h(ElTag, {
+          key: `filter-${filterName}`,
+          closable: true,
+          size: 'small',
+          type: 'warning',
+          class: 'o_facet_badge',
+          onClose: () => {
+            const next = props.activeFilters.filter((f: any) => f !== filterName);
+            emit('update:activeFilters', next);
+          }
+        }, { default: () => label });
+      });
+
+      const groupByBadges = (props.activeGroupBys || []).map((gName: any) => {
+        const gbNode = odooGroupBys.value.find((f: any) => f.attrs.name === gName);
+        const label = gbNode ? (gbNode.attrs.string || gbNode.attrs.name) : gName;
+        return h(ElTag, {
+          key: `groupby-${gName}`,
+          closable: true,
+          size: 'small',
+          type: 'success',
+          class: 'o_facet_badge',
+          onClose: () => {
+            const next = props.activeGroupBys.filter((g: any) => g !== gName);
+            emit('update:activeGroupBys', next);
+          }
+        }, { default: () => `分组: ${label}` });
+      });
+
+      const fieldBadges = fields.map((f: any) => {
+        const name = f.attrs.name;
+        const val = props.fieldValues[name];
+        if (val === undefined || val === null || val === '') {
+          return null;
+        }
+        const label = f.attrs.string || name.replace('_id', '').toUpperCase();
+        let displayValue = val;
+        if (relationChoices.value[name]) {
+          const choice = relationChoices.value[name].find((c: any) => c.id === val);
+          if (choice) {
+            displayValue = choice.name;
+          }
+        }
+        const badgeLabel = `${label}: ${displayValue}`;
+        return h(ElTag, {
+          key: `field-${name}`,
+          closable: true,
+          size: 'small',
+          type: 'primary',
+          class: 'o_facet_badge',
+          onClose: () => {
+            const next = { ...props.fieldValues, [name]: '' };
+            emit('update:fieldValues', next);
+          }
+        }, { default: () => badgeLabel });
+      }).filter(Boolean);
+
+      const allBadges = [...filterBadges, ...groupByBadges, ...fieldBadges];
+
       const renderFilterButtons = (nodes: any[]): any[] => {
         const items: any[] = [];
         nodes.forEach((node, index) => {
@@ -517,9 +580,7 @@ export const SearchView = defineComponent({
         ]);
       };
 
-      return h('div', {
-        class: 'o_odoo_search_view flex flex-col gap-4'
-      }, [
+      const children: any[] = [
         // 1. Title
         h('div', { class: 'text-sm font-semibold text-slate-800 border-b border-slate-100 pb-2 flex items-center justify-between' }, [
           h('span', { class: 'flex items-center gap-1.5' }, [
@@ -532,173 +593,184 @@ export const SearchView = defineComponent({
             h('i', { class: 'fa fa-refresh', style: 'font-size: 11px;' }),
             h('span', null, '重置条件')
           ])
-        ]),
+        ])
+      ];
 
-        // 2. Explicit Search Inputs Grid (Slice to max 2 prominent fields on the primary bar)
-        fields.length > 0 ? h('div', { class: 'grid grid-cols-1 md:grid-cols-2 gap-4 mb-2 max-w-2xl' }, fields.slice(0, 2).map((f: any) => {
-          const name = f.attrs.name;
-          const label = f.attrs.string || name.replace('_id', '').toUpperCase();
-          const relationModel = FIELD_RELATIONS[name];
+      // Facets row (only if any badge exists)
+      if (allBadges.length > 0) {
+        children.push(h('div', {
+          class: 'o_searchview_facets flex flex-wrap gap-2 items-center bg-slate-50 p-2 rounded-md border border-slate-200'
+        }, allBadges));
+      }
 
-          const inputWidget = relationModel 
-            ? h(ElSelect, {
-                modelValue: props.fieldValues[name],
-                'onUpdate:modelValue': (val: any) => {
-                  const next = { ...props.fieldValues, [name]: val };
-                  emit('update:fieldValues', next);
-                },
-                placeholder: `选择${label}`,
-                clearable: true,
-                size: 'small',
-                style: 'width: 100%'
-              }, {
-                default: () => (relationChoices.value[name] || []).map((opt) => h(ElOption, {
-                  key: opt.id,
-                  value: opt.id,
-                  label: opt.name
-                }))
-              })
-            : h(ElInput, {
-                modelValue: props.fieldValues[name],
-                'onUpdate:modelValue': (val: string) => {
-                  const next = { ...props.fieldValues, [name]: val };
-                  emit('update:fieldValues', next);
-                },
-                placeholder: `搜索${label}...`,
-                clearable: true,
-                size: 'small',
-                style: 'width: 100%'
-              });
+      // 2. Explicit Search Inputs Grid (Slice to max 2 prominent fields on the primary bar)
+      children.push(fields.length > 0 ? h('div', { class: 'grid grid-cols-1 md:grid-cols-2 gap-4 mb-2 max-w-2xl' }, fields.slice(0, 2).map((f: any) => {
+        const name = f.attrs.name;
+        const label = f.attrs.string || name.replace('_id', '').toUpperCase();
+        const relationModel = FIELD_RELATIONS[name];
 
-          return h('div', { key: name, class: 'flex flex-col gap-1' }, [
-            h('label', { class: 'text-[11px] font-semibold text-slate-500 uppercase tracking-wider' }, label),
-            inputWidget
-          ]);
-        })) : null,
+        const inputWidget = relationModel 
+          ? h(ElSelect, {
+              modelValue: props.fieldValues[name],
+              'onUpdate:modelValue': (val: any) => {
+                const next = { ...props.fieldValues, [name]: val };
+                emit('update:fieldValues', next);
+              },
+              placeholder: `选择${label}`,
+              clearable: true,
+              size: 'small',
+              style: 'width: 100%'
+            }, {
+              default: () => (relationChoices.value[name] || []).map((opt) => h(ElOption, {
+                key: opt.id,
+                value: opt.id,
+                label: opt.name
+              }))
+            })
+          : h(ElInput, {
+              modelValue: props.fieldValues[name],
+              'onUpdate:modelValue': (val: string) => {
+                const next = { ...props.fieldValues, [name]: val };
+                emit('update:fieldValues', next);
+              },
+              placeholder: `搜索${label}...`,
+              clearable: true,
+              size: 'small',
+              style: 'width: 100%'
+            });
 
-        // 3. Combined Predefined Filters & GroupBys Row (Single horizontal line with divider)
-        renderPredefinedFiltersGroupRow(),
+        return h('div', { key: name, class: 'flex flex-col gap-1' }, [
+          h('label', { class: 'text-[11px] font-semibold text-slate-500 uppercase tracking-wider' }, label),
+          inputWidget
+        ]);
+      })) : null);
 
-        // 4. Collapsible Toggler Bar (Centered button inside full-width dividing bar)
-        h('div', {
-          class: 'o_adv_toggle_bar flex items-center justify-center border-t border-b border-slate-100 py-2.5 my-1 bg-slate-50/50 hover:bg-slate-50 cursor-pointer transition-colors',
-          onClick: () => { showAdvancedPanel.value = !showAdvancedPanel.value; }
+      // 3. Combined Predefined Filters & GroupBys Row (Single horizontal line with divider)
+      children.push(renderPredefinedFiltersGroupRow());
+
+      // 4. Collapsible Toggler Bar (Centered button inside full-width dividing bar)
+      children.push(h('div', {
+        class: 'o_adv_toggle_bar flex items-center justify-center border-t border-b border-slate-100 py-2.5 my-1 bg-slate-50/50 hover:bg-slate-50 cursor-pointer transition-colors',
+        onClick: () => { showAdvancedPanel.value = !showAdvancedPanel.value; }
+      }, [
+        h('button', {
+          class: 'o_adv_toggle_btn text-xs text-slate-500 hover:text-[#714B67] hover:font-semibold transition-all cursor-pointer flex items-center gap-1.5 bg-transparent border-0 font-medium',
         }, [
-          h('button', {
-            class: 'o_adv_toggle_btn text-xs text-slate-500 hover:text-[#714B67] hover:font-semibold transition-all cursor-pointer flex items-center gap-1.5 bg-transparent border-0 font-medium',
-          }, [
-            h('i', { class: showAdvancedPanel.value ? 'fa fa-chevron-up' : 'fa fa-chevron-down', style: 'font-size: 10px; color: #714B67;' }),
-            h('span', null, showAdvancedPanel.value ? '收起高级分析与自定义筛选' : '展开高级分析与自定义筛选 (含 统计期间对比、同环比分析、自定义多字段过滤条件)')
-          ])
-        ]),
+          h('i', { class: showAdvancedPanel.value ? 'fa fa-chevron-up' : 'fa fa-chevron-down', style: 'font-size: 10px; color: #714B67;' }),
+          h('span', null, showAdvancedPanel.value ? '收起高级分析与自定义筛选' : '展开高级分析与自定义筛选 (含 统计期间对比、同环比分析、自定义多字段过滤条件)')
+        ])
+      ]));
 
-        // 5. Advanced Panel Card Container
-        showAdvancedPanel.value ? h('div', {
-          class: 'o_adv_panel_card bg-slate-50 border border-slate-150 rounded-xl p-4 flex flex-col mt-1 transition-all shadow-sm'
-        }, [
-          h(ElTabs, {
-            modelValue: activeTab.value,
-            'onUpdate:modelValue': (val: any) => { activeTab.value = val; },
-            class: 'o_search_hub_tabs',
-            style: '--el-color-primary: #714B67;'
-          }, {
-            default: () => [
-              h(ElTabPane, { label: '🔍 显式多条件检索', name: 'query_table' }, {
-                default: () => h('div', { class: 'p-2' }, [ renderQueryTable() ])
-              }),
-              h(ElTabPane, { label: '🗂️ 数据分组与排序', name: 'group_by' }, {
-                default: () => h('div', { class: 'p-4 flex flex-col gap-4 bg-white border border-slate-200 rounded-md shadow-sm' }, [
-                  h('span', { class: 'text-xs text-slate-500 font-medium' }, '选择下方的分组维度进行数据聚合与汇总排序：'),
-                  h(ElCheckboxGroup, {
-                    modelValue: props.activeGroupBys as any,
-                    'onUpdate:modelValue': (val: any) => { emit('update:activeGroupBys', val); },
-                    size: 'small',
-                    class: 'o_groupbys_tab_group flex flex-wrap gap-2 pt-1'
-                  }, {
-                    default: () => renderGroupByButtons(props.arch.children || [])
-                  })
-                ])
-              }),
-              h(ElTabPane, { label: '📅 统计期间分析', name: 'period_analysis' }, {
-                default: () => h('div', { class: 'p-4 bg-white border border-slate-200 rounded-md shadow-sm flex flex-col gap-4' }, [
-                  h('div', { class: 'text-sm font-semibold text-slate-700 flex items-center gap-1.5 border-b border-slate-100 pb-2 mb-2' }, [
-                    h('span', null, '📅 统计期间与对比分析 (Period Analysis)')
+      // 5. Advanced Panel Card Container
+      children.push(showAdvancedPanel.value ? h('div', {
+        class: 'o_adv_panel_card bg-slate-50 border border-slate-150 rounded-xl p-4 flex flex-col mt-1 transition-all shadow-sm'
+      }, [
+        h(ElTabs, {
+          modelValue: activeTab.value,
+          'onUpdate:modelValue': (val: any) => { activeTab.value = val; },
+          class: 'o_search_hub_tabs',
+          style: '--el-color-primary: #714B67;'
+        }, {
+          default: () => [
+            h(ElTabPane, { label: '🔍 显式多条件检索', name: 'query_table' }, {
+              default: () => h('div', { class: 'p-2' }, [ renderQueryTable() ])
+            }),
+            h(ElTabPane, { label: '🗂️ 数据分组与排序', name: 'group_by' }, {
+              default: () => h('div', { class: 'p-4 flex flex-col gap-4 bg-white border border-slate-200 rounded-md shadow-sm' }, [
+                h('span', { class: 'text-xs text-slate-500 font-medium' }, '选择下方的分组维度进行数据聚合与汇总排序：'),
+                h(ElCheckboxGroup, {
+                  modelValue: props.activeGroupBys as any,
+                  'onUpdate:modelValue': (val: any) => { emit('update:activeGroupBys', val); },
+                  size: 'small',
+                  class: 'o_groupbys_tab_group flex flex-wrap gap-2 pt-1'
+                }, {
+                  default: () => renderGroupByButtons(props.arch.children || [])
+                })
+              ])
+            }),
+            h(ElTabPane, { label: '📅 统计期间分析', name: 'period_analysis' }, {
+              default: () => h('div', { class: 'p-4 bg-white border border-slate-200 rounded-md shadow-sm flex flex-col gap-4' }, [
+                h('div', { class: 'text-sm font-semibold text-slate-700 flex items-center gap-1.5 border-b border-slate-100 pb-2 mb-2' }, [
+                  h('span', null, '📅 统计期间与对比分析 (Period Analysis)')
+                ]),
+                h('div', { class: 'flex flex-wrap gap-6 items-center text-xs' }, [
+                  // Date Field selection
+                  h('div', { class: 'flex items-center gap-2' }, [
+                    h('span', { class: 'font-medium text-slate-500' }, '日期字段:'),
+                    h(ElSelect, {
+                      modelValue: compareDateField.value,
+                      'onUpdate:modelValue': (val: string) => { compareDateField.value = val; },
+                      placeholder: '选择字段',
+                      size: 'small',
+                      style: 'width: 110px'
+                    }, {
+                      default: () => dateFields.value.map((f: any) => h(ElOption, {
+                        key: f.attrs.name,
+                        value: f.attrs.name,
+                        label: f.attrs.string || f.attrs.name
+                      }))
+                    })
                   ]),
-                  h('div', { class: 'flex flex-wrap gap-6 items-center text-xs' }, [
-                    // Date Field selection
-                    h('div', { class: 'flex items-center gap-2' }, [
-                      h('span', { class: 'font-medium text-slate-500' }, '日期字段:'),
-                      h(ElSelect, {
-                        modelValue: compareDateField.value,
-                        'onUpdate:modelValue': (val: string) => { compareDateField.value = val; },
-                        placeholder: '选择字段',
-                        size: 'small',
-                        style: 'width: 110px'
-                      }, {
-                        default: () => dateFields.value.map((f: any) => h(ElOption, {
-                          key: f.attrs.name,
-                          value: f.attrs.name,
-                          label: f.attrs.string || f.attrs.name
-                        }))
-                      })
-                    ]),
-                    // Period Selection presets
-                    h('div', { class: 'flex items-center gap-2' }, [
-                      h('span', { class: 'font-medium text-slate-500' }, '分析期间:'),
-                      h(ElSelect, {
-                        modelValue: primaryPeriod.value,
-                        'onUpdate:modelValue': (val: string) => { primaryPeriod.value = val; },
-                        placeholder: '选择期间',
-                        size: 'small',
-                        style: 'width: 100px'
-                      }, {
-                        default: () => [
-                          h(ElOption, { value: 'today', label: '今天' }),
-                          h(ElOption, { value: 'this_week', label: '本周' }),
-                          h(ElOption, { value: 'this_month', label: '本月' }),
-                          h(ElOption, { value: 'this_quarter', label: '本季度' }),
-                          h(ElOption, { value: 'this_year', label: '今年' }),
-                          h(ElOption, { value: 'custom', label: '自定义' })
-                        ]
-                      })
-                    ]),
-                    // Custom range picker
-                    primaryPeriod.value === 'custom' ? h('div', { class: 'flex items-center gap-2' }, [
-                      h('span', { class: 'font-medium text-slate-500' }, '时间范围:'),
-                      h(ElDatePicker, {
-                        modelValue: customRange.value,
-                        'onUpdate:modelValue': (val: any) => { customRange.value = val; },
-                        type: 'daterange',
-                        size: 'small',
-                        'range-separator': '至',
-                        'start-placeholder': '开始日期',
-                        'end-placeholder': '结束日期',
-                        'value-format': 'YYYY-MM-DD',
-                        style: 'width: 240px'
-                      })
-                    ]) : null,
-                    // Comparison mode
-                    h('div', { class: 'flex items-center gap-2 border-l border-slate-200 pl-4' }, [
-                      h('span', { class: 'font-medium text-slate-500' }, '期间对比:'),
-                      h(ElRadioGroup, {
-                        modelValue: comparisonMode.value,
-                        'onUpdate:modelValue': (val: any) => { comparisonMode.value = val; },
-                        size: 'small'
-                      }, {
-                        default: () => [
-                          h(ElRadioButton, { label: 'none', value: 'none' }, { default: () => '不对比' }),
-                          h(ElRadioButton, { label: 'yoy', value: 'yoy' }, { default: () => '同比 (YoY)' }),
-                          h(ElRadioButton, { label: 'mom', value: 'mom' }, { default: () => '环比 (MoM)' })
-                        ]
-                      })
-                    ])
+                  // Period Selection presets
+                  h('div', { class: 'flex items-center gap-2' }, [
+                    h('span', { class: 'font-medium text-slate-500' }, '分析期间:'),
+                    h(ElSelect, {
+                      modelValue: primaryPeriod.value,
+                      'onUpdate:modelValue': (val: string) => { primaryPeriod.value = val; },
+                      placeholder: '选择期间',
+                      size: 'small',
+                      style: 'width: 100px'
+                    }, {
+                      default: () => [
+                        h(ElOption, { value: 'today', label: '今天' }),
+                        h(ElOption, { value: 'this_week', label: '本周' }),
+                        h(ElOption, { value: 'this_month', label: '本月' }),
+                        h(ElOption, { value: 'this_quarter', label: '本季度' }),
+                        h(ElOption, { value: 'this_year', label: '今年' }),
+                        h(ElOption, { value: 'custom', label: '自定义' })
+                      ]
+                    })
+                  ]),
+                  // Custom range picker
+                  primaryPeriod.value === 'custom' ? h('div', { class: 'flex items-center gap-2' }, [
+                    h('span', { class: 'font-medium text-slate-500' }, '时间范围:'),
+                    h(ElDatePicker, {
+                      modelValue: customRange.value,
+                      'onUpdate:modelValue': (val: any) => { customRange.value = val; },
+                      type: 'daterange',
+                      size: 'small',
+                      'range-separator': '至',
+                      'start-placeholder': '开始日期',
+                      'end-placeholder': '结束日期',
+                      'value-format': 'YYYY-MM-DD',
+                      style: 'width: 240px'
+                    })
+                  ]) : null,
+                  // Comparison mode
+                  h('div', { class: 'flex items-center gap-2 border-l border-slate-200 pl-4' }, [
+                    h('span', { class: 'font-medium text-slate-500' }, '期间对比:'),
+                    h(ElRadioGroup, {
+                      modelValue: comparisonMode.value,
+                      'onUpdate:modelValue': (val: any) => { comparisonMode.value = val; },
+                      size: 'small'
+                    }, {
+                      default: () => [
+                        h(ElRadioButton, { label: 'none', value: 'none' }, { default: () => '不对比' }),
+                        h(ElRadioButton, { label: 'yoy', value: 'yoy' }, { default: () => '同比 (YoY)' }),
+                        h(ElRadioButton, { label: 'mom', value: 'mom' }, { default: () => '环比 (MoM)' })
+                      ]
+                    })
                   ])
                 ])
-              })
-            ]
-          })
-        ]) : null
-      ]);
+              ])
+            })
+          ]
+        })
+      ]) : null);
+
+      return h('div', {
+        class: 'o_odoo_search_view flex flex-col gap-4'
+      }, children);
     };
   }
 });

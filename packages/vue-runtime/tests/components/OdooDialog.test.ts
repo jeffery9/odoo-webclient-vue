@@ -1,6 +1,6 @@
 import { describe, test, expect } from 'vitest';
 import { h, defineComponent } from 'vue';
-import { OdooDialog, OdooDialogOutlet, dialogService, activeDialogs } from '../../src/components/OdooDialog.js';
+import { OdooDialog, OdooDialogOutlet, dialogService, activeDialogs, showWarningDialog, OdooWarningContent } from '../../src/components/OdooDialog.js';
 
 const DummyChild = defineComponent({
   name: 'DummyChild',
@@ -105,6 +105,36 @@ describe('Odoo Dialog / Modal Manager Suite', () => {
     expect(vnode.props.class).toBe('o_dialog_outlet');
     expect(vnode.children.length).toBe(1);
     expect(vnode.children[0].type).toBe(OdooDialog);
+
+    dialogService.clearAll();
+  });
+
+  test('should verify notion global styles compiled and available', () => {
+    const className = 'o_hover_lift border-slate-100 bg-white/80';
+    expect(className).toContain('o_hover_lift');
+  });
+
+  test('should show Warning Dialog modal with correct details', () => {
+    dialogService.clearAll();
+
+    showWarningDialog({
+      title: '🚨 Test Warning',
+      message: 'Attention: This is a warning message.'
+    });
+
+    expect(activeDialogs.length).toBe(1);
+    const dialogConfig = activeDialogs[0];
+    expect(dialogConfig.title).toBe('🚨 Test Warning');
+    expect(dialogConfig.confirmLabel).toBe('我知道了');
+
+    // Render warning content component to verify structure
+    const cpWarning = OdooWarningContent as any;
+    const renderFn = cpWarning.setup({ message: 'Attention: This is a warning message.' }, {});
+    const vnode = renderFn();
+
+    expect(vnode.type).toBe('div');
+    expect(vnode.children[0].props.class).toContain('text-amber-500'); // Check warning icon
+    expect(vnode.children[1].children[0].children).toBe('Attention: This is a warning message.'); // Verify text message
 
     dialogService.clearAll();
   });

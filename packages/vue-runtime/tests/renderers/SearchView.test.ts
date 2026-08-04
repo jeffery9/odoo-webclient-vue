@@ -1,4 +1,4 @@
-import { describe, test, expect } from 'vitest';
+import { describe, test, expect, vi } from 'vitest';
 import { ElCheckboxGroup } from 'element-plus';
 import { SearchView, SearchPanelRenderer, getPrimaryRange, getComparisonRange } from '../../src/renderers/SearchView.js';
 
@@ -169,5 +169,47 @@ describe('SearchView and SearchPanelRenderer', () => {
     expect(panes[0].props.name).toBe('query_table');
     expect(panes[1].props.name).toBe('group_by');
     expect(panes[2].props.name).toBe('period_analysis');
+  });
+
+  test('should render searchbar badges and support click-to-cancel', () => {
+    const searchArch = {
+      tag: 'search',
+      children: [
+        { tag: 'filter', attrs: { name: 'draft', string: 'Draft Sales' } },
+        { tag: 'field', attrs: { name: 'name', string: 'Name' } }
+      ]
+    };
+
+    const fieldValues = { name: 'Screwdriver' };
+    const activeFilters = ['draft'];
+    const activeGroupBys: string[] = [];
+
+    const searchInstance = SearchView as any;
+    const emitMock = vi.fn();
+    const renderFn = searchInstance.setup({
+      arch: searchArch,
+      fieldValues,
+      activeFilters,
+      activeGroupBys
+    }, { emit: emitMock });
+
+    const vnode = renderFn();
+    // Validate facet badges container
+    const facetsNode = vnode.children.find((c: any) => c && c.props && c.props.class && c.props.class.includes('o_searchview_facets'));
+    expect(facetsNode).toBeDefined();
+
+    // The facets row should contain badges for active filters and explicit search values
+    const badges = facetsNode.children.flat().filter(Boolean);
+    expect(badges.length).toBe(2); // One for filter: draft, one for field: name
+
+    // Trigger close on the draft filter badge
+    const filterBadge = badges[0];
+    filterBadge.props.onClose();
+    expect(emitMock).toHaveBeenCalledWith('update:activeFilters', []);
+
+    // Trigger close on the name field badge
+    const fieldBadge = badges[1];
+    fieldBadge.props.onClose();
+    expect(emitMock).toHaveBeenCalledWith('update:fieldValues', { name: '' });
   });
 });

@@ -76,9 +76,8 @@ export function resolveFieldWidget(fieldName: string, record: any, nodeAttrs: an
 
 export * from './FormRenderer.js';
 export * from './ListRenderer.js';
-export * from './CardRenderer.js';
+export * from './KanbanRenderer.js';
 export * from './QWebRenderer.js';
-export * from './OdooNotebook.js';
 export * from './SearchView.js';
 export * from './complex/GraphRenderer.js';
 export * from './complex/PivotRenderer.js';

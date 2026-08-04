@@ -32,6 +32,8 @@ interface QueuedRequest {
 }
 
 export class RPCClient {
+  public onWarning?: (warning: { title: string; message: string }) => void;
+
   private endpoint: string;
   private isBatchEnabled: boolean;
   private queue: QueuedRequest[] = [];
@@ -139,6 +141,13 @@ export class RPCClient {
 
     if (json.error) {
       throw RPCClient.parseError(json.error);
+    }
+
+    // Capture and handle server-side python warnings returned in result envelope (Task 15.2)
+    if (json.result && typeof json.result === 'object' && json.result.warning) {
+      if (this.onWarning) {
+        this.onWarning(json.result.warning);
+      }
     }
 
     return json.result;
@@ -267,6 +276,12 @@ export class RPCClient {
           } else if (resp.error) {
             req.reject(RPCClient.parseError(resp.error));
           } else {
+            // Capture and handle server-side python warnings returned in batch result envelope
+            if (resp.result && typeof resp.result === 'object' && resp.result.warning) {
+              if (this.onWarning) {
+                this.onWarning(resp.result.warning);
+              }
+            }
             req.resolve(resp.result);
           }
         }
