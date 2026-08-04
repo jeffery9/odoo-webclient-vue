@@ -29,24 +29,27 @@ describe('ListRenderer', () => {
     const renderFn = listInstance.setup({ arch: listArch, records }, {});
     const vnode = renderFn();
 
-    expect(vnode.type).toBe('table');
+    expect(vnode.type).toBe('div');
+    const table = vnode.children[0];
+    expect(table.type).toBe('table');
     
     // table -> thead -> tr -> th list
-    const thead = vnode.children[0];
+    const thead = table.children[0];
     expect(thead.type).toBe('thead');
     const headerCols = thead.children[0].children; // array of th
-    expect(headerCols[0].children).toBe('Product Name');
-    expect(headerCols[1].children).toBe('Unit Price');
+    // headerCols[0] is checkbox th, headerCols[1] is Product Name, headerCols[2] is Unit Price, headerCols[3] is Cog th
+    expect(headerCols[1].children).toBe('Product Name');
+    expect(headerCols[2].children).toBe('Unit Price');
 
     // table -> tbody -> tr list
-    const tbody = vnode.children[1];
+    const tbody = table.children[1];
     expect(tbody.type).toBe('tbody');
     expect(tbody.children.length).toBe(2); // 2 records
     
-    const firstRowFirstCellSpan = tbody.children[0].children[0].children[0] || tbody.children[0].children[0].children;
+    const firstRowFirstCellSpan = tbody.children[0].children[1].children[0] || tbody.children[0].children[1].children;
     expect(firstRowFirstCellSpan.children).toBe('Screwdriver');
 
-    const secondRowFirstCellSpan = tbody.children[1].children[0].children[0] || tbody.children[1].children[0].children;
+    const secondRowFirstCellSpan = tbody.children[1].children[1].children[0] || tbody.children[1].children[1].children;
     expect(secondRowFirstCellSpan.children).toBe('Hammer');
   });
 
@@ -64,14 +67,14 @@ describe('ListRenderer', () => {
     
     // Initial Render - all rows are read-only since activeRowId is null by default
     let vnode = renderFn();
-    let tbody = vnode.children[1];
+    let tbody = vnode.children[0].children[1];
 
     const getWidget = (tdVNode: any) => {
       return Array.isArray(tdVNode.children) ? tdVNode.children[0] : tdVNode.children;
     };
     
-    // First row cell widget prop is readonly: true
-    let firstRowCellWidget = getWidget(tbody.children[0].children[0]);
+    // First row cell widget prop is readonly: true (tds[0] is checkbox td, tds[1] is name td)
+    let firstRowCellWidget = getWidget(tbody.children[0].children[1]);
     expect(firstRowCellWidget.props.readonly).toBe(true);
 
     // Click on row 1 to toggle edit state
@@ -79,13 +82,13 @@ describe('ListRenderer', () => {
     
     // Re-render and assert first row fields are edit mode (readonly: false)
     vnode = renderFn();
-    tbody = vnode.children[1];
+    tbody = vnode.children[0].children[1];
     
-    firstRowCellWidget = getWidget(tbody.children[0].children[0]);
+    firstRowCellWidget = getWidget(tbody.children[0].children[1]);
     expect(firstRowCellWidget.props.readonly).toBe(false); // Editable!
 
     // Second row cell widget prop remains readonly: true
-    let secondRowCellWidget = getWidget(tbody.children[1].children[0]);
+    let secondRowCellWidget = getWidget(tbody.children[1].children[1]);
     expect(secondRowCellWidget.props.readonly).toBe(true);
   });
 
@@ -104,7 +107,7 @@ describe('ListRenderer', () => {
 
     const renderFn = listInstance.setup({ arch: decoratedArch, records }, {});
     const vnode = renderFn();
-    const tbody = vnode.children[1];
+    const tbody = vnode.children[0].children[1];
 
     // Record 1 (Screwdriver, price: 15, id: 1)
     // Matches: id == 1 -> decoration-bf -> font-bold
@@ -120,5 +123,135 @@ describe('ListRenderer', () => {
     expect(secondRow.props.class).toContain('text-red-600');
     expect(secondRow.props.class).toContain('font-medium');
     expect(secondRow.props.class).not.toContain('font-bold');
+  });
+
+  test('should assign sticky classes to the first column cells and hover lift styles to table rows', () => {
+    const listInstance = ListRenderer as any;
+    const multiColArch = {
+      type: 'list',
+      children: [
+        { tag: 'field', attrs: { name: 'name', string: 'Name' } },
+        { tag: 'field', attrs: { name: 'price', string: 'Price' } }
+      ]
+    };
+
+    const renderFn = listInstance.setup({ arch: multiColArch, records }, {});
+    const vnode = renderFn();
+
+    const thead = vnode.children[0].children[0];
+    const tbody = vnode.children[0].children[1];
+
+    // Verify headers: first th has sticky class, second does not
+    const ths = thead.children[0].children;
+    // ths[0] is checkbox th, ths[1] is Name, ths[2] is Price
+    expect(ths[1].props.class).toContain('o_sticky_first_col');
+    expect(ths[2].props.class).not.toContain('o_sticky_first_col');
+
+    // Verify row and cells
+    const firstRow = tbody.children[0];
+    expect(firstRow.props.class).toContain('o_hover_lift');
+
+    const tds = firstRow.children;
+    // tds[0] is checkbox td, tds[1] is Name, tds[2] is Price
+    expect(tds[1].props.class).toContain('o_sticky_first_col');
+    expect(tds[2].props.class).not.toContain('o_sticky_first_col');
+  });
+
+  test('should support multiselect selection header and dynamic column toggles', () => {
+    const listArchWithHeader = {
+      type: 'list',
+      children: [
+        { tag: 'header', children: [{ tag: 'button', attrs: { name: 'approve', string: 'Approve' } }] },
+        { tag: 'field', attrs: { name: 'name', string: 'Name', optional: 'show' } },
+        { tag: 'field', attrs: { name: 'price', string: 'Price', optional: 'hide' } }
+      ]
+    };
+
+    const listInstance = ListRenderer as any;
+    const renderFn = listInstance.setup({ arch: listArchWithHeader, records }, {});
+    
+    // Initial Render
+    let vnode = renderFn();
+    // Validate visibility initial states: name visible (optional="show" default true), price hidden (optional="hide" default false)
+    const headersTr = vnode.children[0].children[0].children[0]; // table -> thead -> tr
+    const visibleHeaders = headersTr.children.map((c: any) => c.children).flat().filter(Boolean);
+    expect(visibleHeaders).toContain('Name');
+    expect(visibleHeaders).not.toContain('Price');
+  });
+
+  test('should render One2many sub-list controls and spanned section and note rows', () => {
+    const subListArch = {
+      type: 'list',
+      children: [
+        { tag: 'control', children: [{ tag: 'create', attrs: { string: 'Add Section', context: "{'default_display_type': 'line_section'}" } }] },
+        { tag: 'field', attrs: { name: 'name', string: 'Description' } }
+      ]
+    };
+
+    const mixedRecords = [
+      new RecordProxy('sale.order.line', { id: 1, name: 'Main Section', display_type: 'line_section' }),
+      new RecordProxy('sale.order.line', { id: 2, name: 'Normal Line' })
+    ];
+
+    const listInstance = ListRenderer as any;
+    const renderFn = listInstance.setup({ arch: subListArch, records: mixedRecords }, {});
+    const vnode = renderFn();
+
+    // Check tbody rows
+    const tbody = vnode.children[0].children[1]; // table -> tbody
+    const sectionTr = tbody.children[0];
+    const normalTr = tbody.children[1];
+
+    // Section row cell should span 100% (colspan)
+    expect(sectionTr.props.class).toContain('o_is_line_section');
+    const cell = sectionTr.children[0];
+    expect(cell.props.colspan).toBe(100);
+  });
+
+  test('should compute and render column aggregates inside tfoot', () => {
+    const listArchWithSum = {
+      type: 'list',
+      children: [
+        { tag: 'field', attrs: { name: 'name', string: 'Product' } },
+        { tag: 'field', attrs: { name: 'price', string: 'Price', sum: 'Total Price' } }
+      ]
+    };
+
+    const listInstance = ListRenderer as any;
+    const renderFn = listInstance.setup({ arch: listArchWithSum, records }, {});
+    const vnode = renderFn();
+
+    const tfoot = vnode.children[0].children[2]; // table -> tfoot
+    expect(tfoot.type).toBe('tfoot');
+    const totalCell = tfoot.children[0].children[1]; // second column total
+    expect(totalCell.children).toContain('40'); // 15 + 25 = 40
+  });
+
+  test('should render dynamic Activity column header and background row style tints if activity fields are present', () => {
+    const listInstance = ListRenderer as any;
+    const recordsWithActivities = [
+      new RecordProxy('res.partner', { id: 1, name: 'Screwdriver', activity_ids: [101], _values: { activity_ids: [101] } })
+    ];
+
+    const renderFn = listInstance.setup({ arch: listArch, records: recordsWithActivities }, {});
+    const vnode = renderFn();
+
+    const table = vnode.children[0];
+    
+    // table -> thead -> tr
+    const headersTr = table.children[0].children[0];
+    const ths = headersTr.children;
+    // Expected ths: selectAllTh, Product Name, Unit Price, o_list_activity_header, cogTh
+    const activityHeader = ths.find((th: any) => th && th.props && th.props.class && th.props.class.includes('o_list_activity_header'));
+    expect(activityHeader).toBeDefined();
+    expect(activityHeader.children).toBe('待办');
+
+    // table -> tbody -> tr -> tds
+    const firstRow = table.children[1].children[0];
+    expect(firstRow.props.style).toContain('background-color: #fffbeb;'); // soft amber-yellow background row tint
+
+    const tds = firstRow.children;
+    const activityTd = tds.find((td: any) => td && td.props && td.props.class && td.props.class.includes('o_list_activity_cell'));
+    expect(activityTd).toBeDefined();
   });
 });

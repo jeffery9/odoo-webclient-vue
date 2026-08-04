@@ -4,7 +4,7 @@ export const OdooActivityBeacon = defineComponent({
   name: 'OdooActivityBeacon',
   props: {
     record: { type: Object, required: true },
-    activity: { type: Object, default: null }
+    activity: { type: Object as any, default: null }
   },
   emits: ['action-completed'],
   setup(props, { emit }) {
