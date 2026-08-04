@@ -2,13 +2,15 @@ import { h, ref } from 'vue';
 import {
   ListRenderer,
   FormRenderer,
+  KanbanRenderer,
   GraphRenderer,
   PivotRenderer,
   CalendarRenderer,
   ActivityRenderer,
   GanttRenderer,
   QWebRenderer,
-  rendererRegistry
+  rendererRegistry,
+  OdooCollaborationDock
 } from '@odoo/vue-runtime';
 import { RecordProxy } from '@odoo/sdk';
 import { activeMenu } from '../layout/state.js';
@@ -23,11 +25,14 @@ import {
   filteredRecords,
   listArch,
   formArch,
+  kanbanArch,
   searchArch,
   searchPanelDomain,
   activeAction,
   viewArchs,
-  activeModelFields
+  activeModelFields,
+  isDockOpen,
+  activeDockTab
 } from './state.js';
 import { executeAction } from './actions.js';
 
@@ -68,7 +73,10 @@ export const MainWorkspace = {
       return searchArch.value.children?.some((c: any) => c.tag === 'searchpanel');
     };
 
-    return () => h('div', { class: 'o_action_manager' }, [
+    return () => h('div', { 
+      class: 'o_action_manager',
+      style: 'display: flex; width: 100vw; height: 100vh; overflow: hidden; position: relative;'
+    }, [
       // Left Navigation Subsection Sidebar (only visible for act_window actions)
       (!activeAction.value || activeAction.value?.type === 'ir.actions.act_window') && activeMenu.value?.subsections ? h('aside', { class: 'o_sidebar' }, [
         activeMenu.value.subsections.map((section: any) => h('div', { class: 'o_sidebar_section' }, [
@@ -86,9 +94,9 @@ export const MainWorkspace = {
         onFilterChange: handleFilterChange
       }) : null,
 
-      // Right Main View Container
-      h('div', { style: 'flex-grow: 1; display: flex; flex-direction: column; overflow: hidden;' }, [
-        h('main', { class: 'o_content' }, [
+      // Center / Main Content Area (70% or flex-grow)
+      h('div', { style: 'flex-grow: 1; display: flex; flex-direction: column; overflow: hidden; height: 100%;' }, [
+        h('main', { class: 'o_content', style: 'flex-grow: 1; display: flex; flex-direction: column; overflow: hidden;' }, [
           isConnecting.value ? h('div', { style: 'display: flex; justify-content: center; align-items: center; height: 100%; color: #666;' }, 'Synchronizing backend data...') : null,
 
           // 1. Client Action Rendering
@@ -193,15 +201,11 @@ export const MainWorkspace = {
           ]) : null,
 
           // 4. Act Window - Kanban (Card) Rendering
-          !isConnecting.value && (!activeAction.value || activeAction.value?.type === 'ir.actions.act_window') && activeViewType.value === 'kanban' ? h('div', { class: 'o_kanban_view' }, 
-            filteredRecords.value.map(rec => h('div', {
-              class: 'o_kanban_record',
-              onClick: () => props.onSelectRecord(rec)
-            }, [
-              h('div', { class: 'o_kanban_title' }, rec.get('name') || rec.get('display_name')),
-              h('div', { class: 'o_kanban_subtitle' }, rec.get('email') || rec.get('customer') || rec.get('product') || '')
-            ]))
-          ) : null,
+          !isConnecting.value && (!activeAction.value || activeAction.value?.type === 'ir.actions.act_window') && activeViewType.value === 'kanban' ? h(KanbanRenderer, {
+            arch: kanbanArch.value,
+            records: filteredRecords.value,
+            onSelectRecord: (rec: any) => props.onSelectRecord(rec)
+          }) : null,
 
           // 5. Act Window - Form Rendering
           !isConnecting.value && (!activeAction.value || activeAction.value?.type === 'ir.actions.act_window') && activeViewType.value === 'form' && selectedRecord.value ? h(FormRenderer, {
@@ -291,7 +295,17 @@ export const MainWorkspace = {
             ]) : null
           ]) : null
         ])
-      ])
+      ]),
+
+      // Right Contextual Collaboration Dock (30%)
+      selectedRecord.value ? h(OdooCollaborationDock, {
+        record: selectedRecord.value,
+        isOpen: isDockOpen.value,
+        activeTab: activeDockTab.value,
+        modelFields: activeModelFields.value,
+        onClose: () => { isDockOpen.value = false; },
+        onTabChange: (tab: 'context' | 'discuss') => { activeDockTab.value = tab; }
+      }) : null
     ]);
   }
 };

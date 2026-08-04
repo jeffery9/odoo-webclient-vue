@@ -23,6 +23,8 @@ export const activeContext = ref<Record<string, any>>({});
 export const activeViewType = ref<OdooViewType>('list');
 export const selectedRecord = ref<RecordProxy | null>(null);
 export const readonlyMode = ref(true);
+export const isDockOpen = ref(true);
+export const activeDockTab = ref<'context' | 'discuss'>('context');
 
 export const currentOffset = ref(0);
 export const currentLimit = ref(20);
