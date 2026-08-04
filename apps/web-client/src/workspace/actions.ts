@@ -2,6 +2,7 @@ import { RecordProxy, ArchCompiler, Context, Domain } from '@odoo/sdk';
 import { activeClient, isConnecting } from '../auth/state.js';
 import { addNotification } from '../layout/notification.js';
 import { activeCompany } from '../auth/company.js';
+import { menus, activeMenu } from '../layout/state.js';
 
 export const extractFieldsFromAST = (node: any, fieldsSet: Set<string>) => {
   if (!node) return;
@@ -29,7 +30,9 @@ import {
   searchPanelDomain,
   viewArchs,
   activeModelFields,
-  OdooViewType
+  OdooViewType,
+  isDockOpen,
+  activeDockTab
 } from './state.js';
 
 const resolveSafeDomain = async (
@@ -298,3 +301,15 @@ export const resolveDefaultViewType = (action: any): OdooViewType => {
 
   return 'list';
 };
+
+export const focusActivityRecord = async (activity: any, rpc: any) => {
+  const matchedMenu = menus.value.find((m: any) => m.model === activity.res_model);
+  if (matchedMenu) {
+    activeMenu.value = matchedMenu;
+  }
+  activeViewType.value = 'form';
+  selectedRecord.value = new RecordProxy(activity.res_model, { id: activity.res_id }, rpc);
+  isDockOpen.value = true;
+  activeDockTab.value = 'context';
+};
+
