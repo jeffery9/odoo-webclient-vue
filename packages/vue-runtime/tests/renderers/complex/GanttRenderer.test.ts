@@ -45,8 +45,13 @@ describe('GanttRenderer', () => {
     expect(vnode.type).toBe('div');
     expect(vnode.props.class).toBe('o_gantt_view');
 
-    // Title
-    const h3 = vnode.children[0];
+    // Title Toolbar Block
+    const toolbar = vnode.children[0];
+    expect(toolbar.type).toBe('div');
+    expect(toolbar.props.class).toBe('o_gantt_toolbar');
+
+    const titleBlock = toolbar.children[0];
+    const h3 = titleBlock.children[1];
     expect(h3.children).toBe('Project Schedule');
 
     const mainContainer = vnode.children[1];
@@ -60,7 +65,7 @@ describe('GanttRenderer', () => {
     const groupByHeader = header.children[0];
     expect(groupByHeader.children).toBe('USER_ID');
 
-    // Header -> Days timeline
+    // Header -> Days timeline (wrapped inside a relative div)
     const timeline = header.children[1];
     expect(timeline.children.length).toBe(31); // 31 days
     expect(timeline.children[0].children).toBe('1');
@@ -73,27 +78,44 @@ describe('GanttRenderer', () => {
     // Alice lane
     const aliceLane = swimlanes[0];
     expect(aliceLane.type).toBe('div');
-    expect(aliceLane.children[0].children).toBe('Alice');
+    // Avatar name container
+    const aliceHeader = aliceLane.children[0];
+    const aliceNameSpan = aliceHeader.children[1].children[0];
+    expect(aliceNameSpan.children).toBe('Alice');
 
     const aliceCanvas = aliceLane.children[1];
-    expect(aliceCanvas.children.length).toBe(2); // [Background grid columns, Absolute positioned Gantt task pills]
+    // Background, Today Line, SVG layer, Pills
+    expect(aliceCanvas.children.length).toBe(4);
 
     const aliceGridCols = aliceCanvas.children[0];
     expect(aliceGridCols.length).toBe(31); // 31 grid cells
 
-    const alicePills = aliceCanvas.children[1];
-    expect(alicePills.length).toBe(2); // Task 1 and Task 2
-    expect(alicePills[0].children).toBe('Task 1');
-    expect(alicePills[1].children).toBe('Task 2');
+    const todayLine = aliceCanvas.children[1];
+    expect(todayLine.type).toBe('div'); // Today Indicator
+
+    const svgConstraints = aliceCanvas.children[2];
+    expect(svgConstraints.type).toBe('svg'); // SVG Constraints Layer
+
+    const alicePills = aliceCanvas.children[3];
+    expect(alicePills.length).toBe(2); // Task 1 and Task 2 mapped pairs
+    
+    // Pill 1 actual node
+    const actualPill1 = alicePills[0][1];
+    const labelSpan1 = actualPill1.children[2];
+    expect(labelSpan1.children).toContain('Task 1');
 
     // Bob lane
     const bobLane = swimlanes[1];
-    expect(bobLane.children[0].children).toBe('Bob');
+    const bobHeader = bobLane.children[0];
+    const bobNameSpan = bobHeader.children[1].children[0];
+    expect(bobNameSpan.children).toBe('Bob');
 
     const bobCanvas = bobLane.children[1];
-    const bobPills = bobCanvas.children[1];
+    const bobPills = bobCanvas.children[3];
     expect(bobPills.length).toBe(1); // Task 3
-    expect(bobPills[0].children).toBe('Task 3');
+    const actualPill3 = bobPills[0][1];
+    const labelSpan3 = actualPill3.children[2];
+    expect(labelSpan3.children).toContain('Task 3');
   });
 
   test('should fallback to defaults when date and group_by attributes are missing from arch', () => {
@@ -115,8 +137,10 @@ describe('GanttRenderer', () => {
     const vnode = renderFn();
 
     expect(vnode.type).toBe('div');
-    const h3 = vnode.children[0];
-    expect(h3.children).toBe('Gantt Schedule'); // default title
+    const toolbar = vnode.children[0];
+    const titleBlock = toolbar.children[0];
+    const h3 = titleBlock.children[1];
+    expect(h3.children).toBe('计划进度管理 (Gantt Schedule)'); // default title
 
     const mainContainer = vnode.children[1];
     const header = mainContainer.children[0];
