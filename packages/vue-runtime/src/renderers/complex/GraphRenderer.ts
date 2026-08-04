@@ -1,4 +1,4 @@
-import { defineComponent, h, ref, computed, onMounted, onBeforeUnmount, watch } from 'vue';
+import { defineComponent, h, ref, computed, onMounted, onBeforeUnmount, watch, getCurrentInstance } from 'vue';
 import * as echarts from 'echarts';
 
 export const GraphRenderer = defineComponent({
@@ -184,27 +184,29 @@ export const GraphRenderer = defineComponent({
       };
     });
 
-    onMounted(() => {
-      if (canvasRef.value) {
-        myChart = echarts.init(canvasRef.value);
-        myChart.setOption(chartOption.value);
+    if (getCurrentInstance()) {
+      onMounted(() => {
+        if (canvasRef.value) {
+          myChart = echarts.init(canvasRef.value);
+          myChart.setOption(chartOption.value);
 
-        // Reactively update options on change
-        watch(chartOption, (newOption) => {
-          myChart?.setOption(newOption, true);
-        });
+          // Reactively update options on change
+          watch(chartOption, (newOption) => {
+            myChart?.setOption(newOption, true);
+          });
 
-        // Register observer for responsive resizing
-        const observer = new ResizeObserver(() => {
-          myChart?.resize();
-        });
-        observer.observe(canvasRef.value);
-      }
-    });
+          // Register observer for responsive resizing
+          const observer = new ResizeObserver(() => {
+            myChart?.resize();
+          });
+          observer.observe(canvasRef.value);
+        }
+      });
 
-    onBeforeUnmount(() => {
-      myChart?.dispose();
-    });
+      onBeforeUnmount(() => {
+        myChart?.dispose();
+      });
+    }
 
     return () => {
       const renderToggleBtn = (type: 'bar' | 'line' | 'pie', label: string) => {

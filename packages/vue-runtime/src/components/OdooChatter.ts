@@ -1,4 +1,4 @@
-import { defineComponent, h, ref, onMounted } from 'vue';
+import { defineComponent, h, ref, onMounted, getCurrentInstance } from 'vue';
 import { OdooChatterFollowers } from './OdooChatterFollowers.js';
 import { OdooChatterActivities } from './OdooChatterActivities.js';
 import { OdooChatterComposer } from './OdooChatterComposer.js';
@@ -97,9 +97,11 @@ export const OdooChatter = defineComponent({
       }
     };
 
-    onMounted(() => {
-      loadData();
-    });
+    if (getCurrentInstance()) {
+      onMounted(() => {
+        loadData();
+      });
+    }
 
     // Toggle Follow status
     const toggleFollow = async () => {

@@ -1,4 +1,4 @@
-import { defineComponent, h, ref, computed, onMounted } from 'vue';
+import { defineComponent, h, ref, computed, onMounted, getCurrentInstance } from 'vue';
 import { ElSelect, ElOption } from 'element-plus';
 import { TAG_COLORS } from './tagColors.js';
 
@@ -54,9 +54,11 @@ export const FieldTag = defineComponent({
       return TAG_COLORS[id % TAG_COLORS.length];
     };
 
-    onMounted(() => {
-      search('');
-    });
+    if (getCurrentInstance()) {
+      onMounted(() => {
+        search('');
+      });
+    }
 
     return () => {
       if (props.readonly) {

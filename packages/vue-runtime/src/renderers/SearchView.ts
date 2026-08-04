@@ -1,4 +1,4 @@
-import { h, defineComponent, ref, computed, watch, onMounted } from 'vue';
+import { h, defineComponent, ref, computed, watch, onMounted, getCurrentInstance } from 'vue';
 import { Expression } from '@odoo/sdk';
 import {
   ElInput,
@@ -350,10 +350,12 @@ export const SearchView = defineComponent({
       });
     };
 
-    onMounted(() => {
-      loadRelationalChoices();
-      initQueryRows();
-    });
+    if (getCurrentInstance()) {
+      onMounted(() => {
+        loadRelationalChoices();
+        initQueryRows();
+      });
+    }
     watch(() => props.arch, () => {
       loadRelationalChoices();
       initQueryRows();
@@ -880,7 +882,9 @@ export const SearchPanelRenderer = defineComponent({
       emit('filterChange', domains);
     };
 
-    onMounted(loadFieldTrees);
+    if (getCurrentInstance()) {
+      onMounted(loadFieldTrees);
+    }
     watch(() => props.arch, loadFieldTrees, { deep: true });
 
     return () => {
