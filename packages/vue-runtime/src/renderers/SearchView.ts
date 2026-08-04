@@ -4,6 +4,7 @@ import {
   ElInput,
   ElSelect,
   ElOption,
+  ElCheckbox,
   ElCheckboxGroup,
   ElCheckboxButton,
   ElDatePicker,
@@ -263,6 +264,13 @@ export const SearchView = defineComponent({
         }
       }
 
+      // A.2. New Explicit Query Table criteria fields
+      for (const [name, state] of Object.entries(queryRows.value)) {
+        if (state.isActive && state.value !== undefined && state.value !== null && state.value !== '') {
+          domains.push([name, state.operator, state.value]);
+        }
+      }
+
       // B. Predefined Filters
       props.activeFilters.forEach((filterName: any) => {
         const filterNode = odooFilters.value.find((f: any) => f.attrs.name === filterName);
@@ -345,7 +353,8 @@ export const SearchView = defineComponent({
       primaryPeriod,
       customRange,
       comparisonMode,
-      customFilters
+      customFilters,
+      queryRows
     ], () => {
       emitSearchState();
     }, { deep: true });
@@ -447,6 +456,86 @@ export const SearchView = defineComponent({
         }, children);
       };
 
+      const renderQueryTable = () => {
+        if (fields.length === 0) return h('div', { class: 'text-sm text-slate-400 p-4 text-center' }, '无可用的查询字段。');
+
+        return h('div', { class: 'flex flex-col border border-slate-200 rounded-md overflow-hidden bg-white shadow-sm' }, [
+          // Table Header Row
+          h('div', { class: 'grid grid-cols-[60px_1fr_1fr_2fr] gap-4 bg-slate-100 p-2 text-xs font-semibold text-slate-500 border-b border-slate-200 uppercase tracking-wider' }, [
+            h('span', { class: 'text-center' }, '启用'),
+            h('span', null, '字段名称'),
+            h('span', null, '比较条件'),
+            h('span', null, '检索数值')
+          ]),
+          // Table Data Rows
+          h('div', { class: 'flex flex-col max-h-[260px] overflow-y-auto divide-y divide-slate-100' }, fields.map((f: any, index: number) => {
+            const name = f.attrs.name;
+            const label = f.attrs.string || name.replace('_id', '').toUpperCase();
+            const rowState = queryRows.value[name];
+            if (!rowState) return null;
+
+            const relationModel = FIELD_RELATIONS[name];
+
+            // Render adaptive value input widget
+            const valueInputWidget = relationModel 
+              ? h(ElSelect, {
+                  modelValue: rowState.value,
+                  'onUpdate:modelValue': (val: any) => { rowState.value = val; },
+                  placeholder: `选择${label}...`,
+                  clearable: true,
+                  size: 'small',
+                  style: 'width: 100%'
+                }, {
+                  default: () => (relationChoices.value[name] || []).map((opt) => h(ElOption, {
+                    key: opt.id,
+                    value: opt.id,
+                    label: opt.name
+                  }))
+                })
+              : h(ElInput, {
+                  modelValue: rowState.value,
+                  'onUpdate:modelValue': (val: string) => { rowState.value = val; },
+                  placeholder: `输入${label}检索值...`,
+                  clearable: true,
+                  size: 'small',
+                  style: 'width: 100%'
+                });
+
+            return h('div', {
+              key: name,
+              class: `grid grid-cols-[60px_1fr_1fr_2fr] gap-4 p-2 items-center text-sm ${index % 2 === 0 ? 'bg-white' : 'bg-slate-50/20'} hover:bg-slate-50 transition-colors`
+            }, [
+              // Checkbox Toggle
+              h('div', { class: 'flex justify-center' }, [
+                h(ElCheckbox, {
+                  modelValue: rowState.isActive,
+                  'onUpdate:modelValue': (val: boolean) => { rowState.isActive = val; }
+                })
+              ]),
+              // Field Label
+              h('span', { class: 'font-medium text-slate-700 truncate' }, label),
+              // Operator Selector
+              h(ElSelect, {
+                modelValue: rowState.operator,
+                'onUpdate:modelValue': (val: string) => { rowState.operator = val; },
+                size: 'small',
+                style: 'width: 100%'
+              }, {
+                default: () => [
+                  h(ElOption, { value: '=', label: '等于 (=)' }),
+                  h(ElOption, { value: '!=', label: '不等于 (!=)' }),
+                  h(ElOption, { value: 'like', label: '包含 (like)' }),
+                  h(ElOption, { value: '>', label: '大于 (>)' }),
+                  h(ElOption, { value: '<', label: '小于 (<)' })
+                ]
+              }),
+              // Adaptive input
+              valueInputWidget
+            ]);
+          }))
+        ]);
+      };
+
       return h('div', {
         class: 'o_odoo_search_view flex flex-col gap-4'
       }, [
@@ -534,7 +623,7 @@ export const SearchView = defineComponent({
           }, {
             default: () => [
               h(ElTabPane, { label: '🔍 显式多条件检索', name: 'query_table' }, {
-                default: () => h('div', { class: 'p-2' }, 'Query Table Placeholder')
+                default: () => h('div', { class: 'p-2' }, [ renderQueryTable() ])
               }),
               h(ElTabPane, { label: '🗂️ 数据分组与排序', name: 'group_by' }, {
                 default: () => h('div', { class: 'p-2' }, 'Group By Placeholder')
