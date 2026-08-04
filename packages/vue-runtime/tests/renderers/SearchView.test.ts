@@ -42,13 +42,22 @@ describe('SearchView and SearchPanelRenderer', () => {
     expect(gridDiv.children[0].children[0].children).toBe('Name');
     expect(gridDiv.children[1].children[0].children).toBe('Responsible');
 
-    const filterDiv = vnode.children[2];
-    expect(filterDiv.children[0].children).toBe('快捷过滤 (Quick Filters)');
-    expect(filterDiv.children[1].type).toBe(ElCheckboxGroup);
+    const combinedDiv = vnode.children[2];
+    expect(combinedDiv.props.class).toContain('o_predefined_filters_row');
 
-    const groupbyDiv = vnode.children[3];
-    expect(groupbyDiv.children[0].children).toBe('数据分组 (Group By)');
-    expect(groupbyDiv.children[1].type).toBe(ElCheckboxGroup);
+    // First child is the Filters group
+    const filtersGroup = combinedDiv.children[0];
+    expect(filtersGroup.children[0].children).toBe('快捷过滤 (Quick Filters):');
+    expect(filtersGroup.children[1].type).toBe(ElCheckboxGroup);
+
+    // Second child is the vertical Divider line
+    const divider = combinedDiv.children[1];
+    expect(divider.props.class).toContain('w-[1px]');
+
+    // Third child is the GroupBy group
+    const groupbyGroup = combinedDiv.children[2];
+    expect(groupbyGroup.children[0].children).toBe('数据分组 (Group By):');
+    expect(groupbyGroup.children[1].type).toBe(ElCheckboxGroup);
   });
 
   test('should render SearchPanelRenderer hierarchical sidebar successfully', () => {
@@ -111,23 +120,23 @@ describe('SearchView and SearchPanelRenderer', () => {
     // 1. Initial State: showAdvancedPanel is false.
     let vnode = renderFn();
 
-    expect(vnode.children[4].props.class).toContain('o_adv_toggle_bar');
-    const toggleBtn = vnode.children[4].children[0];
+    expect(vnode.children[3].props.class).toContain('o_adv_toggle_bar');
+    const toggleBtn = vnode.children[3].children[0];
     expect(toggleBtn.props.class).toContain('o_adv_toggle_btn');
-    expect(toggleBtn.children[1].children).toBe('展开高级分析与自定义筛选');
+    expect(toggleBtn.children[1].children).toBe('展开高级分析与自定义筛选 (含 统计期间对比、同环比分析、自定义多字段过滤条件)');
 
     // Advanced panel card should be null initially
-    expect(vnode.children[5]).toBeNull();
+    expect(vnode.children[4]).toBeNull();
 
     // 2. Click the expand button to toggle it
-    toggleBtn.props.onClick();
+    vnode.children[3].props.onClick();
 
     // 3. Expanded State: showAdvancedPanel is true.
     vnode = renderFn();
-    const updatedToggleBtn = vnode.children[4].children[0];
+    const updatedToggleBtn = vnode.children[3].children[0];
     expect(updatedToggleBtn.children[1].children).toBe('收起高级分析与自定义筛选');
 
-    const expandedPanel = vnode.children[5];
+    const expandedPanel = vnode.children[4];
     expect(expandedPanel).not.toBeNull();
     expect(expandedPanel.props.class).toContain('o_adv_panel_card');
   });

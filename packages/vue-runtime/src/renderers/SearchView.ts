@@ -375,6 +375,54 @@ export const SearchView = defineComponent({
         return items;
       };
 
+      const renderPredefinedFiltersGroupRow = () => {
+        if (filters.length === 0 && groupBys.length === 0) return null;
+
+        const children: any[] = [];
+
+        if (filters.length > 0) {
+          children.push(
+            h('div', { class: 'flex items-center gap-2' }, [
+              h('span', { class: 'text-[11px] font-semibold text-slate-400 uppercase tracking-wider whitespace-nowrap' }, '快捷过滤 (Quick Filters):'),
+              h(ElCheckboxGroup, {
+                modelValue: props.activeFilters as any,
+                'onUpdate:modelValue': (val: any) => { emit('update:activeFilters', val); },
+                size: 'small',
+                class: 'o_quick_filters_group'
+              }, {
+                default: () => renderFilterButtons(props.arch.children || [])
+              })
+            ])
+          );
+        }
+
+        if (filters.length > 0 && groupBys.length > 0) {
+          children.push(
+            h('div', { class: 'w-[1px] h-5 bg-slate-200 self-center hidden md:block mx-4' })
+          );
+        }
+
+        if (groupBys.length > 0) {
+          children.push(
+            h('div', { class: 'flex items-center gap-2' }, [
+              h('span', { class: 'text-[11px] font-semibold text-slate-400 uppercase tracking-wider whitespace-nowrap' }, '数据分组 (Group By):'),
+              h(ElCheckboxGroup, {
+                modelValue: props.activeGroupBys as any,
+                'onUpdate:modelValue': (val: any) => { emit('update:activeGroupBys', val); },
+                size: 'small',
+                class: 'o_groupbys_group'
+              }, {
+                default: () => renderGroupByButtons(props.arch.children || [])
+              })
+            ])
+          );
+        }
+
+        return h('div', {
+          class: 'o_predefined_filters_row flex flex-wrap items-center gap-y-3 border-t border-slate-100 pt-3 pb-1 mb-1 text-xs'
+        }, children);
+      };
+
       return h('div', {
         class: 'o_odoo_search_view flex flex-col gap-4'
       }, [
@@ -434,40 +482,19 @@ export const SearchView = defineComponent({
           ]);
         })) : null,
 
-        // 3. Filters checkbox buttons
-        filters.length > 0 ? h('div', { class: 'flex flex-col gap-2 border-t border-slate-50 pt-2' }, [
-          h('span', { class: 'text-[11px] font-semibold text-slate-400 uppercase tracking-wider' }, '快捷过滤 (Quick Filters)'),
-          h(ElCheckboxGroup, {
-            modelValue: props.activeFilters as any,
-            'onUpdate:modelValue': (val: any) => { emit('update:activeFilters', val); },
-            size: 'small'
-          }, {
-            default: () => renderFilterButtons(props.arch.children || [])
-          })
-        ]) : null,
+        // 3. Combined Predefined Filters & GroupBys Row (Single horizontal line with divider)
+        renderPredefinedFiltersGroupRow(),
 
-        // 4. GroupBy checkbox buttons
-        groupBys.length > 0 ? h('div', { class: 'flex flex-col gap-2 border-t border-slate-50 pt-2' }, [
-          h('span', { class: 'text-[11px] font-semibold text-slate-400 uppercase tracking-wider' }, '数据分组 (Group By)'),
-          h(ElCheckboxGroup, {
-            modelValue: props.activeGroupBys as any,
-            'onUpdate:modelValue': (val: any) => { emit('update:activeGroupBys', val); },
-            size: 'small'
-          }, {
-            default: () => renderGroupByButtons(props.arch.children || [])
-          })
-        ]) : null,
-
-        // 4.5. Toggler Bar
+        // 4. Collapsible Toggler Bar (Centered button inside full-width dividing bar)
         h('div', {
-          class: 'o_adv_toggle_bar flex items-center justify-center border-t border-slate-100 pt-2 pb-1'
+          class: 'o_adv_toggle_bar flex items-center justify-center border-t border-b border-slate-100 py-2.5 my-1 bg-slate-50/50 hover:bg-slate-50 cursor-pointer transition-colors',
+          onClick: () => { showAdvancedPanel.value = !showAdvancedPanel.value; }
         }, [
           h('button', {
-            class: 'o_adv_toggle_btn text-xs text-slate-400 hover:text-[#714B67] hover:font-semibold transition-all cursor-pointer flex items-center gap-1 bg-white hover:bg-slate-50 border border-slate-200 px-3 py-1 rounded-full shadow-sm',
-            onClick: () => { showAdvancedPanel.value = !showAdvancedPanel.value; }
+            class: 'o_adv_toggle_btn text-xs text-slate-500 hover:text-[#714B67] hover:font-semibold transition-all cursor-pointer flex items-center gap-1.5 bg-transparent border-0 font-medium',
           }, [
-            h('i', { class: showAdvancedPanel.value ? 'fa fa-chevron-up' : 'fa fa-chevron-down', style: 'font-size: 10px;' }),
-            h('span', null, showAdvancedPanel.value ? '收起高级分析与自定义筛选' : '展开高级分析与自定义筛选')
+            h('i', { class: showAdvancedPanel.value ? 'fa fa-chevron-up' : 'fa fa-chevron-down', style: 'font-size: 10px; color: #714B67;' }),
+            h('span', null, showAdvancedPanel.value ? '收起高级分析与自定义筛选' : '展开高级分析与自定义筛选 (含 统计期间对比、同环比分析、自定义多字段过滤条件)')
           ])
         ]),
 
