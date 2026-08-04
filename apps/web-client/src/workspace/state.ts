@@ -56,3 +56,32 @@ export const filteredRecords = computed(() => {
 
   return records;
 });
+
+export const globalActivities = ref<any[]>([]);
+
+export async function reloadGlobalActivities(rpc: any) {
+  try {
+    const res = await rpc.silent_call('mail.activity', 'search_read', [
+      [['user_id', '=', rpc.session?.uid || 2]], // fallback to default user ID if unconnected
+      ['id', 'res_model', 'res_id', 'summary', 'date_deadline', 'activity_type_id']
+    ]);
+    if (Array.isArray(res)) {
+      globalActivities.value = res.map((a: any) => {
+        const today = new Date().toISOString().split('T')[0];
+        const status = a.date_deadline < today ? 'overdue' : (a.date_deadline === today ? 'today' : 'planned');
+        return {
+          id: a.id,
+          res_model: a.res_model,
+          res_id: a.res_id,
+          summary: a.summary || '无摘要说明',
+          date_deadline: a.date_deadline || today,
+          activity_type_id: a.activity_type_id || [1, 'todo'],
+          status
+        };
+      });
+    }
+  } catch (e) {
+    console.warn('Failed to load global activities:', e);
+  }
+}
+

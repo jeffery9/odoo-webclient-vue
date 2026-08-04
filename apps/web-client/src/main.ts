@@ -25,6 +25,7 @@ import {
   handleConnect,
   handleAddonAutoLogin,
   handleDisconnectCleanup,
+  activeClient,
 } from './auth/state.js';
 import { LoginPortal } from './auth/LoginPortal.js';
 
@@ -50,6 +51,10 @@ import {
   searchQuery,
   listArch,
   formArch,
+  globalActivities,
+  reloadGlobalActivities,
+  isDockOpen,
+  activeDockTab,
 } from './workspace/state.js';
 import {
   executeAction,
@@ -75,6 +80,7 @@ const App = {
   name: 'App',
   setup() {
     const showNotifications = ref(false);
+    const showActivities = ref(false);
     const showCompanyMenu = ref(false);
     const showProfileMenu = ref(false);
     const showDevMenu = ref(false);
@@ -241,6 +247,7 @@ const App = {
     onMounted(async () => {
       window.addEventListener('click', () => {
         showNotifications.value = false;
+        showActivities.value = false;
         showCompanyMenu.value = false;
         showProfileMenu.value = false;
         showDevMenu.value = false;
@@ -391,6 +398,57 @@ const App = {
                         h('span', { class: 'o_notification_time' }, n.date)
                       ]),
                       h('div', { style: 'margin-top: 4px; line-height: 1.4;' }, n.message)
+                    ]))
+              )
+            ]) : null
+          ]) : null,
+
+          // ⚡ Systray Action Center dropdown
+          isAuthenticated.value ? h('div', {
+            class: 'o_navbar_activities',
+            style: 'cursor: pointer; position: relative; margin-right: 12px; display: flex; align-items: center;',
+            onClick: (e: any) => {
+              e.stopPropagation();
+              showActivities.value = !showActivities.value;
+              showNotifications.value = false;
+              showCompanyMenu.value = false;
+              showProfileMenu.value = false;
+              showDevMenu.value = false;
+              if (showActivities.value && activeClient.value) reloadGlobalActivities(activeClient.value);
+            }
+          }, [
+            h('span', { style: 'font-size: 18px;' }, '⚡'),
+            globalActivities.value.length > 0 ? h('span', { class: 'o_notification_badge', style: 'background: #01A299; position: absolute; top: -6px; right: -6px; color: white; border-radius: 9999px; padding: 2px 5px; font-size: 9px; font-weight: bold;' }, globalActivities.value.length) : null,
+            showActivities.value ? h('div', {
+              class: 'o_notification_dropdown',
+              style: 'width: 320px; right: 0; z-index: 999; background: rgba(255, 255, 255, 0.95); backdrop-filter: blur(12px); border: 1px solid #e2e8f0; border-radius: 8px; box-shadow: 0 4px 12px rgba(0,0,0,0.1);',
+              onClick: (e: any) => e.stopPropagation()
+            }, [
+              h('div', { class: 'o_notification_header', style: 'padding: 12px; border-bottom: 1px solid #f1f5f9; font-weight: 600; color: #1e293b; font-size: 13px;' }, '今日任务与协同清单'),
+              h('ul', { class: 'o_notification_list', style: 'max-height: 300px; overflow-y: auto; padding: 0; margin: 0; list-style: none;' },
+                globalActivities.value.length === 0
+                  ? [h('div', { class: 'o_notification_empty', style: 'padding: 24px; text-align: center; color: #94a3b8; font-size: 12px;' }, '今天没有待跟进的活动')]
+                  : globalActivities.value.map(a => h('li', {
+                      class: 'o_notification_item',
+                      style: 'cursor: pointer; padding: 12px; border-bottom: 1px solid #f1f5f9; text-align: left; display: flex; flex-direction: column; gap: 4px;',
+                      onClick: () => {
+                        // Adaptive Record Dispatcher
+                        const matchedMenu = menus.value.find((m: any) => m.model === a.res_model);
+                        if (matchedMenu) {
+                          activeMenu.value = matchedMenu;
+                          activeViewType.value = 'form';
+                        }
+                        selectedRecord.value = new RecordProxy(a.res_model, { id: a.res_id });
+                        isDockOpen.value = true;
+                        activeDockTab.value = 'context';
+                        showActivities.value = false;
+                      }
+                    }, [
+                      h('div', { style: 'display: flex; justify-content: space-between; align-items: center;' }, [
+                        h('span', { style: `font-size: 10px; padding: 2px 6px; border-radius: 4px; color: white; font-weight: bold; background: ${a.status === 'overdue' ? '#ef4444' : (a.status === 'today' ? '#E9A12E' : '#01A299')};` }, a.activity_type_id[1]),
+                        h('span', { style: 'font-size: 10px; color: #94a3b8;' }, a.date_deadline)
+                      ]),
+                      h('div', { style: 'margin-top: 4px; font-weight: 600; font-size: 12px; color: #1e293b;' }, a.summary)
                     ]))
               )
             ]) : null
