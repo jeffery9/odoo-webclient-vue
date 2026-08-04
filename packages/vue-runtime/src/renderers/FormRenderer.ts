@@ -316,7 +316,8 @@ export const FormRenderer = defineComponent({
           relation: node.attrs?.relation,
           selection: props.fields?.[name]?.selection || [],
           subViews: node.children || [],
-          class: ev.required ? 'o_required_modifier' : ''
+          class: ev.required ? 'o_required_modifier' : '',
+          'data-fieldname': name
         });
 
         const isAvatar = node.attrs?.class?.includes('oe_avatar');
