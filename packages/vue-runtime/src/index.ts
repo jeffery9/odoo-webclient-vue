@@ -6,4 +6,14 @@ export * from './composables/useOdooRelationField.js';
 export * from './widgets/index.js';
 export * from './renderers/index.js';
 export * from './components/OdooDialog.js';
+export * from './components/OdooCard.js';
+export * from './components/OdooDomainEditor.js';
+export * from './components/OdooChatter.js';
+export * from './components/OdooChatterFollowers.js';
+export * from './components/OdooChatterActivities.js';
+export * from './components/OdooChatterComposer.js';
+export * from './components/OdooChatterMessageList.js';
+export * from './components/OdooPage.js';
+export * from './components/OdooNotebook.js';
+export * from './components/OdooCollaborationDock.js';
 
