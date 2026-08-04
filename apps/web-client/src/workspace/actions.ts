@@ -1,4 +1,5 @@
 import { RecordProxy, ArchCompiler, Context, Domain } from '@odoo/sdk';
+import { showWarningDialog } from '@odoo/vue-runtime';
 import { activeClient, isConnecting } from '../auth/state.js';
 import { addNotification } from '../layout/notification.js';
 import { activeCompany } from '../auth/company.js';
@@ -261,7 +262,7 @@ export const executeAction = async (actionId: number, options?: { resetOffset?: 
     partnerRecords.splice(0, partnerRecords.length, ...proxies);
     selectedRecord.value = partnerRecords[0] || null;
   } catch (err: any) {
-    alert('Odoo Dynamic Loader Error: ' + err.message);
+    showWarningDialog({ title: '⚠️ 动态加载错误', message: err.message });
   } finally {
     isConnecting.value = false;
   }
@@ -307,7 +308,7 @@ export const saveChanges = async () => {
     readonlyMode.value = true;
   } catch (err: any) {
     addNotification(`Odoo Backend Save Error: ${err.message}`, 'error');
-    alert('Odoo Backend Save Error: ' + err.message);
+    showWarningDialog({ title: '⚠️ 保存错误', message: err.message });
   }
 };
 
@@ -361,7 +362,7 @@ export const duplicateRecord = async () => {
     addNotification(`Successfully duplicated record. New ID: ${newId}`, 'success');
   } catch (err: any) {
     addNotification(`Duplicate Error: ${err.message}`, 'error');
-    alert('Duplicate Error: ' + err.message);
+    showWarningDialog({ title: '⚠️ 复制错误', message: err.message });
   }
 };
 
@@ -375,7 +376,7 @@ export const archiveRecord = async () => {
     addNotification(currentActive ? 'Successfully archived record.' : 'Successfully unarchived record.', 'success');
   } catch (err: any) {
     addNotification(`Archive Error: ${err.message}`, 'error');
-    alert('Archive Error: ' + err.message);
+    showWarningDialog({ title: '⚠️ 归档错误', message: err.message });
   }
 };
 
@@ -391,7 +392,7 @@ export const deleteRecord = async () => {
     window.location.reload();
   } catch (err: any) {
     addNotification(`Delete Error: ${err.message}`, 'error');
-    alert('Delete Error: ' + err.message);
+    showWarningDialog({ title: '⚠️ 删除错误', message: err.message });
   }
 };
 

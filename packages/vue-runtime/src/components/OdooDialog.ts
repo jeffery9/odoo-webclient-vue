@@ -163,13 +163,29 @@ export const OdooWarningContent = defineComponent({
 });
 
 // Helper to open warning overlay modals
-export const showWarningDialog = (warning: { title?: string; message: string }) => {
+export const showWarningDialog = (warning: any) => {
+  let msg = '';
+  let title = '⚠️ 警告提示';
+
+  if (typeof warning === 'string') {
+    msg = warning;
+  } else if (warning && typeof warning === 'object') {
+    title = warning.title || warning.name || title;
+    msg = warning.message || warning.value || warning.warning || JSON.stringify(warning);
+  } else {
+    msg = String(warning || '');
+  }
+
+  if (!msg || msg.trim() === '' || msg === 'null' || msg === 'undefined') {
+    return; // Block opening empty warning modals
+  }
+
   dialogService.open({
     id: `warning_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`,
-    title: warning.title || '⚠️ 警告提示',
+    title,
     size: 'sm',
     component: OdooWarningContent,
-    props: { message: warning.message },
+    props: { message: msg },
     confirmLabel: '我知道了',
     cancelLabel: '关闭'
   });

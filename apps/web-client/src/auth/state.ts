@@ -64,7 +64,7 @@ export const handleConnect = async (onSuccess: (client: RPCClient) => Promise<vo
     await onSuccess(client);
   } catch (err: any) {
     addNotification(`Failed to connect to Odoo backend: ${err.message}`, 'error');
-    alert('Failed to connect to Odoo backend: ' + err.message);
+    showWarningDialog({ title: '⚠️ 连接失败', message: err.message });
   } finally {
     isConnecting.value = false;
   }
