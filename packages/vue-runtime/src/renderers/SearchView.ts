@@ -534,8 +534,8 @@ export const SearchView = defineComponent({
           ])
         ]),
 
-        // 2. Explicit Search Inputs Grid
-        fields.length > 0 ? h('div', { class: 'grid grid-cols-1 md:grid-cols-3 gap-4 mb-2' }, fields.map((f: any) => {
+        // 2. Explicit Search Inputs Grid (Slice to max 2 prominent fields on the primary bar)
+        fields.length > 0 ? h('div', { class: 'grid grid-cols-1 md:grid-cols-2 gap-4 mb-2 max-w-2xl' }, fields.slice(0, 2).map((f: any) => {
           const name = f.attrs.name;
           const label = f.attrs.string || name.replace('_id', '').toUpperCase();
           const relationModel = FIELD_RELATIONS[name];
