@@ -490,7 +490,7 @@ export const SearchView = defineComponent({
               h('div', { class: 'flex justify-center' }, [
                 h(ElCheckbox, {
                   modelValue: rowState.isActive,
-                  'onUpdate:modelValue': (val: boolean) => { rowState.isActive = val; }
+                  'onUpdate:modelValue': (val: any) => { rowState.isActive = !!val; }
                 })
               ]),
               // Field Label
