@@ -407,6 +407,7 @@ describe('Odoo Systray Activities Routing Suite', () => {
 });
 
 import { ControlPanel } from '../src/layout/ControlPanel.js';
+import { OdooCogMenu } from '../../../packages/vue-runtime/src/components/OdooCogMenu.js';
 
 describe('Odoo COG Dropdown Settings Context Actions Suite', () => {
   test('should render COG gear button in form readonly mode with active record', () => {
@@ -430,10 +431,8 @@ describe('Odoo COG Dropdown Settings Context Actions Suite', () => {
     expect(buttons[1].children).toBe('Back to List');
     
     const cogDropdown = buttons[2];
-    expect(cogDropdown.props.class).toBe('o_cp_cog_dropdown');
-    
-    const gearBtn = cogDropdown.children[0];
-    expect(gearBtn.children).toBe('⚙ ▽');
+    expect(cogDropdown.type.name).toBe('OdooCogMenu');
+    expect(cogDropdown.props.record).toBe(mockRecord);
   });
 });
 
