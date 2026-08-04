@@ -50,14 +50,8 @@ describe('SearchView and SearchPanelRenderer', () => {
     expect(filtersGroup.children[0].children).toBe('快捷过滤 (Quick Filters):');
     expect(filtersGroup.children[1].type).toBe(ElCheckboxGroup);
 
-    // Second child is the vertical Divider line
-    const divider = combinedDiv.children[1];
-    expect(divider.props.class).toContain('w-[1px]');
-
-    // Third child is the GroupBy group
-    const groupbyGroup = combinedDiv.children[2];
-    expect(groupbyGroup.children[0].children).toBe('数据分组 (Group By):');
-    expect(groupbyGroup.children[1].type).toBe(ElCheckboxGroup);
+    // Divider and GroupBys are removed from the predefined filters row!
+    expect(combinedDiv.children[1]).toBeUndefined();
   });
 
   test('should render SearchPanelRenderer hierarchical sidebar successfully', () => {
