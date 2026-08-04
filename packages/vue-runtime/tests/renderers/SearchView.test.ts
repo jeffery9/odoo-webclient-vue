@@ -140,4 +140,40 @@ describe('SearchView and SearchPanelRenderer', () => {
     expect(expandedPanel).not.toBeNull();
     expect(expandedPanel.props.class).toContain('o_adv_panel_card');
   });
+
+  test('should render Tabbed Advanced Search Hub when expanded', () => {
+    const arch = {
+      tag: 'search',
+      children: [
+        { tag: 'field', attrs: { name: 'name', string: 'Name' } }
+      ]
+    };
+    const cpInstance = SearchView as any;
+    const renderFn = cpInstance.setup({
+      arch,
+      fieldValues: { name: '' },
+      activeFilters: [],
+      activeGroupBys: []
+    }, {});
+
+    let vnode = renderFn();
+    // Expand the panel (at children index 3)
+    vnode.children[3].props.onClick();
+
+    vnode = renderFn();
+    const expandedPanel = vnode.children[4];
+    expect(expandedPanel).not.toBeNull();
+    expect(expandedPanel.props.class).toContain('o_adv_panel_card');
+    
+    // The inner container should be an ElTabs component
+    const elTabs = expandedPanel.children[0];
+    expect(elTabs.props.modelValue).toBe('query_table');
+    
+    // It should contain 3 ElTabPane children
+    const panes = elTabs.children.default();
+    expect(panes.length).toBe(3);
+    expect(panes[0].props.name).toBe('query_table');
+    expect(panes[1].props.name).toBe('group_by');
+    expect(panes[2].props.name).toBe('period_analysis');
+  });
 });
