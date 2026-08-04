@@ -407,7 +407,7 @@ describe('Odoo Systray Activities Routing Suite', () => {
 });
 
 import { ControlPanel } from '../src/layout/ControlPanel.js';
-import { OdooCogMenu } from '../../../packages/vue-runtime/src/components/OdooCogMenu.js';
+import { OdooCogMenu } from '@odoo/vue-runtime';
 
 describe('Odoo COG Dropdown Settings Context Actions Suite', () => {
   test('should render COG gear button in form readonly mode with active record', () => {
