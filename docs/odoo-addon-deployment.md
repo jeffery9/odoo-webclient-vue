@@ -105,6 +105,17 @@ has consumed it, from `@web/session` plus `@web/core/user` and
 the standalone login portal. Logout calls `/web/session/destroy` and redirects
 to `/web/login`.
 
+### Layer ownership (`sdk`, `vue-runtime`, `web-client`, `addons`)
+
+| Layer | Owns | Does not own / do |
+| :--- | :--- | :--- |
+| `packages/sdk` (`@odoo/sdk`) | Framework-free semantic core: RPC/session/bus, Domain/Context/Expression/Modifier runtimes, reactive `RecordProxy` ORM, `ActionManager` + router, Arch/QWeb Semantic IR compilers, extension admission rules. | Vue rendering, app orchestration, Odoo server logic; no framework imports. |
+| `packages/vue-runtime` (`@odoo/vue-runtime`) | Vue renderers, field/composite widgets, registries (`componentRegistry`, `rendererRegistry`, `viewWidgetRegistry`, `shellRegistry`), shell primitives (`OdooDialog`, `OdooNotebook`, `OdooChatter`), composables, DI/event bus. | Business/demo data, route/action orchestration, Odoo backend state. |
+| `apps/web-client` | Shell orchestrator: bootstrap, 6 progressive shell surfaces, browser history/URL sync, auth/session/company state, workspace action dispatch, ecosystem adapters (Element Plus, ECharts, PivotTable, Leaflet, Tiptap, VueDatePicker), `window.odooWebclientVue` bridge + `runtime` exposure. | Native OWL view/field classes or runtime identities; hardcoded business data. |
+| `addons/webclient_vue` (+ demo addon) | Odoo 20 deployment boundary: inherit `Home.web_client`, serve the shell template, reuse `web.assets_web` as `assets_runtime` (minus `main.js`/`start.js`), publish `assets_custom`, forward session/menus/CSRF, stamp `X-WebClient-Shell`. | Odoo core files, auth/session/menu/ORM reimplementation, a second Vue or OWL runtime. |
+
+Dependency flow: `sdk` has no workspace dependencies → `vue-runtime` imports `sdk` → `web-client` imports both → `scripts/build-addon.mjs` installs the built `web-client` bundle into `addons/webclient_vue/static/webclient` → `addons/webclient_vue` serves it alongside Odoo's identity-stable native runtime. Custom addons ship plain-JS Vue components through `webclient_vue.assets_custom` and register via the bridge. Full matrix: [ARCHITECTURE.md §2.1](../ARCHITECTURE.md#21-workspace-layers-sdk-vue-runtime-web-client-addons).
+
 ## Progressive shell takeover
 
 Shell replacement is progressive rather than all-or-nothing: **Odoo's native
@@ -276,6 +287,28 @@ Python models or controllers and touches no Odoo core file:
 `docker-compose.yml` mounts the whole `addons/` directory and installs both
 `webclient_vue` and `webclient_vue_ux_demo`, so a fresh `docker compose up -d`
 exposes the demo from the app switcher immediately.
+
+### Screenshots from the live addon shell (Odoo 20.0)
+
+Captured with Playwright Chromium against `http://localhost:8079` (`odoo_vue`
+database) while the `webclient_vue` addon serves the Vue shell over Odoo's
+identity-stable native runtime.
+
+| Vue shell home menu | Apps kanban (`ir.module.module`) |
+| :---: | :---: |
+| <img src="./images/shell-home-menu.png" width="420px" alt="Vue shell home menu"/> | <img src="./images/shell-apps-kanban.png" width="420px" alt="Apps kanban in Vue shell"/> |
+
+| Customers list with search bar | Filters / quick search menu |
+| :---: | :---: |
+| <img src="./images/shell-customers-list.png" width="420px" alt="Customers list in Vue shell"/> | <img src="./images/shell-search-filters.png" width="420px" alt="Search filters menu"/> |
+
+| User form with notebook tabs | Profile menu in the Vue navbar |
+| :---: | :---: |
+| <img src="./images/shell-users-form.png" width="420px" alt="User form with notebook"/> | <img src="./images/shell-profile-menu.png" width="420px" alt="Vue navbar profile menu"/> |
+
+| Spotlight tour from `webclient_vue_ux_demo` (`ElTour`) | Native Odoo Web Client fallback |
+| :---: | :---: |
+| <img src="./images/shell-spotlight-tour.png" width="420px" alt="Spotlight tour addon in Vue shell"/> | <img src="./images/shell-native-fallback.png" width="420px" alt="Native Odoo Web Client fallback"/> |
 
 ## Engineering support for Vue-authored Odoo client components
 
