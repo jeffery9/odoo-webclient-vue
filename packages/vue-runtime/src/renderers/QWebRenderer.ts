@@ -24,10 +24,14 @@ export const QWebRenderer = defineComponent({
           const asVar = node.as || 'item';
 
           if (Array.isArray(val)) {
-            return val.map((item: any) => {
-              const loopCtx = { ...qwebCtx, [asVar]: item };
-              return (node.children || []).map((c: any) => renderNode(c, loopCtx));
-            });
+            const ifAst = node.ifExpr ? Expression.parse(node.ifExpr) : null;
+            return val
+              .map((item: any) => {
+                const loopCtx = { ...qwebCtx, [asVar]: item };
+                if (ifAst && !Expression.evaluate(ifAst, loopCtx)) return null;
+                return (node.children || []).map((c: any) => renderNode(c, loopCtx));
+              })
+              .filter((entry: any) => entry !== null);
           }
           return null;
         } else if (node.attrs && node.attrs['t-esc']) {

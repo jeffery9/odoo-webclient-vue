@@ -130,27 +130,32 @@ export class RPCClient {
     }
 
     if (!response.ok) {
-      throw new Error(`HTTP Error: ${response.status}`);
+      const body = await RPCClient.readErrorBody(response);
+      throw new Error(`HTTP Error: ${response.status}${body ? ` - ${body}` : ''}`);
     }
 
     const json = await response.json();
 
-    if (method === 'GET') {
-      return json;
-    }
-
-    if (json.error) {
+    if (json && typeof json === 'object' && json.error) {
       throw RPCClient.parseError(json.error);
     }
 
+    const isEnvelope = json && typeof json === 'object' && (
+      Object.prototype.hasOwnProperty.call(json, 'jsonrpc') ||
+      Object.prototype.hasOwnProperty.call(json, 'result')
+    );
+    const result = isEnvelope && Object.prototype.hasOwnProperty.call(json, 'result')
+      ? json.result
+      : json;
+
     // Capture and handle server-side python warnings returned in result envelope (Task 15.2)
-    if (json.result && typeof json.result === 'object' && json.result.warning) {
+    if (result && typeof result === 'object' && result.warning) {
       if (this.onWarning) {
-        this.onWarning(json.result.warning);
+        this.onWarning(result.warning);
       }
     }
 
-    return json.result;
+    return result;
   }
 
   // High-Level ORM Helper Methods
@@ -200,19 +205,18 @@ export class RPCClient {
     });
 
     // Adapt Odoo 19 get_views dict format into our legacy fields_views structure for client compatibility
-    const fields_views: Record<string, any> = {};
-    if (result && result.views) {
-      for (const [vType, vDesc] of Object.entries(result.views)) {
-        fields_views[vType] = vDesc;
-        if (vType === 'list') {
-          fields_views['tree'] = vDesc;
-        } else if (vType === 'tree') {
-          fields_views['list'] = vDesc;
-        }
-      }
+    const rawViews: Record<string, any> = result && typeof result.views === 'object' && result.views !== null
+      ? result.views
+      : {};
+    const fields_views: Record<string, any> = { ...rawViews };
+    if (Object.prototype.hasOwnProperty.call(rawViews, 'list') && !Object.prototype.hasOwnProperty.call(rawViews, 'tree')) {
+      fields_views['tree'] = rawViews['list'];
+    } else if (Object.prototype.hasOwnProperty.call(rawViews, 'tree') && !Object.prototype.hasOwnProperty.call(rawViews, 'list')) {
+      fields_views['list'] = rawViews['tree'];
     }
 
     return {
+      views: rawViews,
       fields_views,
       models: result?.models || {}
     };
@@ -243,6 +247,18 @@ export class RPCClient {
     context?: any
   ): Promise<any[]> {
     return this.call(model, 'search_read', [], { domain, fields, limit, offset, context });
+  }
+
+  private static async readErrorBody(response: any): Promise<string> {
+    try {
+      if (response && typeof response.text === 'function') {
+        const text = await response.text();
+        if (typeof text === 'string') return text.trim().slice(0, 500);
+      }
+    } catch (_error) {
+      // Ignore body read failures while formatting the HTTP error.
+    }
+    return '';
   }
 
   private static parseError(error: any): Error {
@@ -280,7 +296,8 @@ export class RPCClient {
       });
 
       if (!response.ok) {
-        throw new Error(`HTTP Error: ${response.status}`);
+        const body = await RPCClient.readErrorBody(response);
+        throw new Error(`HTTP Error: ${response.status}${body ? ` - ${body}` : ''}`);
       }
 
       const jsonResponses = await response.json();

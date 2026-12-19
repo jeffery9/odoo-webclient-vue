@@ -34,4 +34,15 @@ describe('Odoo Layered Context Merger', () => {
       active_id: 42 // action overrides evaluated fieldExpr active_id (100)
     });
   });
+
+  test('should reject prototype-polluting keys and non-dictionary expression results', () => {
+    const malicious = JSON.parse('{"__proto__":{"polluted":true},"lang":"fr"}');
+    const effective = Context.merge(
+      [malicious, "{'__proto__': {'polluted': True}, 'uid': 2}", "['not', 'a', 'context']", { lang: 'en' }],
+      {}
+    );
+    expect(effective).toEqual({ lang: 'en', uid: 2 });
+    expect(({} as any).polluted).toBeUndefined();
+    expect(Object.prototype.hasOwnProperty.call(effective, '__proto__')).toBe(false);
+  });
 });

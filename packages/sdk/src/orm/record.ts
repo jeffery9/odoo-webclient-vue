@@ -1,5 +1,14 @@
 import { RPCClient } from '../rpc/client.js';
 
+function normalizeRecordId(value: any): number | null {
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (!/^\d+$/.test(trimmed)) return null;
+    value = Number(trimmed);
+  }
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : null;
+}
+
 export class RecordProxy {
   private model: string;
   private _data: Record<string, any>;
@@ -10,7 +19,7 @@ export class RecordProxy {
 
   constructor(model: string, data: any, client?: RPCClient) {
     this.model = model;
-    this._data = { ...data };
+    this._data = data && typeof data === 'object' ? { ...data } : {};
     this.client = client;
   }
 
@@ -23,7 +32,10 @@ export class RecordProxy {
   }
 
   get id(): number | null {
-    return this._data.id ?? null;
+    const raw = Object.prototype.hasOwnProperty.call(this._changes, 'id')
+      ? this._changes.id
+      : this._data.id;
+    return normalizeRecordId(raw);
   }
 
   get isDirty(): boolean {
@@ -35,26 +47,36 @@ export class RecordProxy {
   }
 
   get(field: string): any {
+    const hasChange = Object.prototype.hasOwnProperty.call(this._changes, field);
+    const hasData = Object.prototype.hasOwnProperty.call(this._data, field);
+    if (field === 'id') {
+      return this.id;
+    }
     if (field === 'display_name') {
-      const val = field in this._changes ? this._changes[field] : this._data[field];
+      const val = hasChange ? this._changes[field] : (hasData ? this._data[field] : undefined);
       if (val !== undefined && val !== null && val !== '') {
         return val;
       }
-      const nameVal = 'name' in this._changes ? this._changes['name'] : this._data['name'];
+      const nameVal = Object.prototype.hasOwnProperty.call(this._changes, 'name')
+        ? this._changes['name']
+        : (Object.prototype.hasOwnProperty.call(this._data, 'name') ? this._data['name'] : undefined);
       if (nameVal !== undefined && nameVal !== null && nameVal !== '') {
         return nameVal;
       }
       return `(${this.model}, ${this.id ?? 'new'})`;
     }
 
-    if (field in this._changes) {
+    if (hasChange) {
       return this._changes[field];
     }
-    return this._data[field];
+    return hasData ? this._data[field] : undefined;
   }
 
   set(field: string, value: any): void {
-    if (this._data[field] === value) {
+    const pristine = Object.prototype.hasOwnProperty.call(this._data, field)
+      ? this._data[field]
+      : undefined;
+    if (pristine === value) {
       delete this._changes[field];
     } else {
       this._changes[field] = value;
@@ -98,9 +120,12 @@ export class RecordProxy {
     } else {
       // Merge initial defaults inside _data with dirty changes inside _changes for new record creations
       const creationValues = { ...this._data, ...this._changes };
-      delete creationValues.id; // Ensure raw null id is omitted
+      delete creationValues.id; // Ensure raw null/false id is omitted
       const newId = await this.client.create(this.model, creationValues, context);
       this._data.id = newId;
+      if (Object.prototype.hasOwnProperty.call(this._changes, 'id')) {
+        delete this._changes.id;
+      }
       Object.assign(this._data, this._changes);
       this._changes = {};
     }

@@ -1,5 +1,6 @@
 import { describe, test, expect, vi } from 'vitest';
 import { RecordProxy, RPCClient, SessionManager, ArchCompiler, Context } from '@odoo/sdk';
+import { getSavedConfig } from '../src/config.js';
 import { partnerRecords, searchPanelDomain, filteredRecords } from '../src/workspace/state.js';
 import { OdooControlPanel } from '../src/workspace/OdooControlPanel.js';
 
@@ -181,6 +182,38 @@ describe('Odoo WebClient Dynamic Boot & TDD Metadrive Pipeline', () => {
     }
   });
 
+  test('should default hostUrl to current origin in standalone and addon mode', () => {
+    const originalWindow = (global as any).window;
+    const originalLocalStorage = (global as any).localStorage;
+    (global as any).localStorage = { getItem: () => null };
+    (global as any).window = {
+      location: {
+        pathname: '/',
+        origin: 'http://localhost:5173'
+      }
+    };
+
+    const standalone = getSavedConfig();
+    expect(standalone.isDevMode).toBe(true);
+    expect(standalone.hostUrl).toBe('http://localhost:5173');
+
+    (global as any).window.location.pathname = '/web';
+    const addon = getSavedConfig();
+    expect(addon.isDevMode).toBe(false);
+    expect(addon.hostUrl).toBe('http://localhost:5173');
+
+    if (originalLocalStorage === undefined) {
+      delete (global as any).localStorage;
+    } else {
+      (global as any).localStorage = originalLocalStorage;
+    }
+    if (originalWindow) {
+      (global as any).window = originalWindow;
+    } else {
+      delete (global as any).window;
+    }
+  });
+
   test('should parse action context, pre-populate default fields, and forward context kwargs during write/create', async () => {
     const client = new RPCClient({ endpoint: 'http://localhost:8069' });
     const createSpy = vi.spyOn(client, 'create').mockResolvedValue(99);
@@ -336,7 +369,7 @@ describe('Odoo WebClient Dynamic Boot & TDD Metadrive Pipeline', () => {
 
 import { resolveDefaultViewType } from '../src/workspace/actions.js';
 import { detectOdooAddonMode } from '../src/config.js';
-import { extractAddonSessionState } from '../src/auth/state.js';
+import { extractAddonSessionState, readOdooSessionInfo } from '../src/auth/state.js';
 import { installAddonBridge } from '../src/addonBridge.js';
 import { componentRegistry, actionRegistry } from '@odoo/vue-runtime';
 
@@ -427,6 +460,122 @@ describe('Odoo Addon Deployment Mode Detection', () => {
     componentRegistry.remove('addon_custom_field');
     componentRegistry.remove('addon_direct_field');
     actionRegistry.remove('addon.custom_action');
+  });
+
+  test('exposes native Odoo web runtime modules through the addon bridge', () => {
+    const owl = { Component: function Component() {} };
+    const registryModule = { registry: { category: () => ({ add: () => {} }) } };
+    const envModule = { makeEnv: () => ({}) };
+    const sessionModule = { session: { uid: 1, db: 'prod' } };
+    const loadedModules = new Map<string, any>([
+      ['@odoo/owl', owl],
+      ['@web/core/registry', registryModule],
+      ['@web/env', envModule],
+      ['@web/session', sessionModule],
+    ]);
+    const host: any = {
+      odoo: {
+        loader: {
+          modules: loadedModules,
+          require: (name: string) => loadedModules.get(name),
+        },
+      },
+    };
+
+    const bridge = installAddonBridge(host);
+    expect(bridge.runtime.available).toBe(true);
+    expect(bridge.runtime.loader).toBe(host.odoo.loader);
+    expect(bridge.runtime.has('@odoo/owl')).toBe(true);
+    expect(bridge.runtime.has('@web/missing')).toBe(false);
+    expect(bridge.runtime.require('@web/env')).toBe(envModule);
+    expect(bridge.runtime.owl).toBe(owl);
+    expect(bridge.runtime.registry).toBe(registryModule);
+    expect(bridge.runtime.env).toBe(envModule);
+    expect(bridge.runtime.session).toBe(sessionModule);
+    expect(host.odoo.webclientVue.runtime).toBe(bridge.runtime);
+  });
+
+  test('native runtime bridge degrades gracefully outside addon mode', () => {
+    const host: any = {};
+    const bridge = installAddonBridge(host);
+    expect(bridge.runtime.available).toBe(false);
+    expect(bridge.runtime.loader).toBeNull();
+    expect(bridge.runtime.require('@odoo/owl')).toBeNull();
+    expect(bridge.runtime.owl).toBeNull();
+    expect(bridge.runtime.registry).toBeNull();
+    expect(bridge.runtime.env).toBeNull();
+    expect(bridge.runtime.has('@odoo/owl')).toBe(false);
+  });
+
+  test('reads the session from native @web/session after odoo.__session_info__ is consumed', () => {
+    const originalWindow = (global as any).window;
+    (global as any).window = {
+      odoo: {
+        csrf_token: 'csrf-token',
+        loader: {
+          require: (name: string) => name === '@web/session'
+            ? { session: { uid: 7, db: 'prod', user_context: { lang: 'en_US' } } }
+            : undefined,
+        },
+      },
+    };
+    try {
+      const { sessionInfo, csrfToken } = readOdooSessionInfo();
+      expect(sessionInfo).toEqual({ uid: 7, db: 'prod', user_context: { lang: 'en_US' } });
+      expect(csrfToken).toBe('csrf-token');
+    } finally {
+      if (originalWindow === undefined) {
+        delete (global as any).window;
+      } else {
+        (global as any).window = originalWindow;
+      }
+    }
+  });
+
+  test('rebuilds the session from native @web/core/user and @web/core/currency exports', () => {
+    const originalWindow = (global as any).window;
+    const modules = new Map<string, any>([
+      ['@web/session', { session: { db: 'prod', is_public: false } }],
+      ['@web/core/user', {
+        user: {
+          userId: 7,
+          name: 'Mitchell Admin',
+          login: 'admin',
+          context: { lang: 'en_US', uid: 7, allowed_company_ids: [2] },
+          defaultCompany: { id: 2, name: 'Branch' },
+          allowedCompanies: [{ id: 1, name: 'HQ' }, { id: 2, name: 'Branch' }],
+          homeActionId: 99,
+        },
+      }],
+      ['@web/core/currency', { currencies: { 1: { symbol: '$' } } }],
+    ]);
+    (global as any).window = {
+      odoo: {
+        csrf_token: 'csrf-token',
+        loader: { require: (name: string) => modules.get(name) },
+      },
+    };
+    try {
+      const state = extractAddonSessionState(readOdooSessionInfo().sessionInfo, readOdooSessionInfo().csrfToken);
+      expect(state.uid).toBe(7);
+      expect(state.name).toBe('Mitchell Admin');
+      expect(state.username).toBe('admin');
+      expect(state.db).toBe('prod');
+      expect(state.companyId).toBe(2);
+      expect(state.userContext).toEqual({ lang: 'en_US', uid: 7, allowed_company_ids: [2] });
+      expect(state.userCompanies).toEqual({
+        1: { id: 1, name: 'HQ' },
+        2: { id: 2, name: 'Branch' },
+      });
+      expect(state.currencies).toEqual({ 1: { symbol: '$' } });
+      expect(state.homeActionId).toBe(99);
+    } finally {
+      if (originalWindow === undefined) {
+        delete (global as any).window;
+      } else {
+        (global as any).window = originalWindow;
+      }
+    }
   });
 });
 

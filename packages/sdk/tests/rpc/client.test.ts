@@ -256,4 +256,85 @@ describe('Odoo RPC Client & Batching', () => {
       message: 'Warning Message'
     });
   });
+
+  test('should unwrap JSON-RPC envelopes and surface errors and warnings on GET requests', async () => {
+    const client = new RPCClient({ endpoint: 'http://localhost:8069' });
+    const warningSpy = vi.fn();
+    client.onWarning = warningSpy;
+
+    (fetch as any).mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ lang: 'en_US', modules: {} })
+    });
+    expect(await client.loadTranslations('en_US')).toEqual({ lang: 'en_US', modules: {} });
+
+    (fetch as any).mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        jsonrpc: '2.0',
+        id: 1,
+        result: {
+          root: { children: [] },
+          warning: { title: 'GET Warn', message: 'Careful' }
+        }
+      })
+    });
+    expect(await client.loadMenus()).toEqual({
+      root: { children: [] },
+      warning: { title: 'GET Warn', message: 'Careful' }
+    });
+    expect(warningSpy).toHaveBeenCalledWith({ title: 'GET Warn', message: 'Careful' });
+
+    (fetch as any).mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        jsonrpc: '2.0',
+        id: 2,
+        error: {
+          code: 100,
+          message: 'Access denied',
+          data: { name: 'odoo.exceptions.AccessError', message: 'Not allowed' }
+        }
+      })
+    });
+    await expect(client.loadMenus()).rejects.toThrow(OdooAccessError);
+  });
+
+  test('should include response body in HTTP error messages', async () => {
+    const client = new RPCClient({ endpoint: 'http://localhost:8069' });
+    (fetch as any).mockResolvedValueOnce({
+      ok: false,
+      status: 500,
+      text: async () => 'Traceback: backend exploded'
+    });
+
+    await expect(client.request('/web/action/load', { action_id: 1 })).rejects.toThrow(
+      /HTTP Error: 500 - Traceback: backend exploded/
+    );
+  });
+
+  test('should preserve raw views and legacy aliases from loadViews', async () => {
+    const client = new RPCClient({ endpoint: 'http://localhost:8069' });
+    const rawViews = {
+      list: { arch: '<tree><field name="name"/></tree>' },
+      form: { arch: '<form><field name="name"/></form>' }
+    };
+    (fetch as any).mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        jsonrpc: '2.0',
+        id: 1,
+        result: { views: rawViews, models: { 'res.partner': { fields: { name: { type: 'char' } } } } }
+      })
+    });
+
+    const response = await client.loadViews('res.partner', [[false, 'tree'], [false, 'form']]);
+    expect(response.views).toEqual(rawViews);
+    expect(response.fields_views.list).toBe(rawViews.list);
+    expect(response.fields_views.tree).toBe(rawViews.list);
+    expect(response.fields_views.form).toBe(rawViews.form);
+    expect(response.models['res.partner'].fields.name.type).toBe('char');
+    const body = JSON.parse((fetch as any).mock.calls[0][1].body);
+    expect(body.params.kwargs.views).toEqual([[false, 'list'], [false, 'form']]);
+  });
 });

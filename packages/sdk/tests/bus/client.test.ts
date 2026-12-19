@@ -78,4 +78,79 @@ describe('OdooBusClient WebSocket Service', () => {
     client.close();
     expect(client.isConnected).toBe(false);
   });
+
+  test('should deduplicate channel subscriptions, track last id, and isolate stale sockets on reconnect', async () => {
+    MockWebSocket.instances = [];
+    const client = new OdooBusClient('http://localhost:8069');
+    client.connect();
+    await new Promise(resolve => setTimeout(resolve, 15));
+    expect(MockWebSocket.instances.length).toBe(1);
+    const firstSocket = MockWebSocket.instances[0];
+
+    const cb1 = vi.fn();
+    const cb2 = vi.fn();
+    client.subscribe(['a'], cb1);
+    expect(firstSocket.sentMessages.length).toBe(1);
+    expect(JSON.parse(firstSocket.sentMessages[0]).data).toEqual({ channels: ['a'], last: 0 });
+
+    // Subscribing to an already-subscribed channel does not resend the frame.
+    client.subscribe(['a'], cb2);
+    expect(firstSocket.sentMessages.length).toBe(1);
+
+    firstSocket.triggerMessage(JSON.stringify({
+      type: 'notification',
+      notifications: [{ id: 1001, message: 'update', type: 'orm_change', channel: 'a' }]
+    }));
+    expect(cb1).toHaveBeenCalledTimes(1);
+    expect(cb2).toHaveBeenCalledTimes(1);
+
+    client.subscribe(['b'], cb1);
+    expect(firstSocket.sentMessages.length).toBe(2);
+    expect(JSON.parse(firstSocket.sentMessages[1]).data).toEqual({
+      channels: ['a', 'b'],
+      last: 1001
+    });
+
+    // Reconnect replaces the socket and detaches stale handlers.
+    client.connect();
+    expect(MockWebSocket.instances.length).toBe(2);
+    firstSocket.close();
+    await new Promise(resolve => setTimeout(resolve, 15));
+    expect(client.isConnected).toBe(true);
+
+    const secondSocket = MockWebSocket.instances[1];
+    expect(secondSocket.sentMessages.length).toBe(1);
+    expect(JSON.parse(secondSocket.sentMessages[0]).data).toEqual({
+      channels: ['a', 'b'],
+      last: 1001
+    });
+
+    // Removing a listener removes only channels no longer used by anyone.
+    client.unsubscribe(cb1);
+    expect(secondSocket.sentMessages.length).toBe(2);
+    expect(JSON.parse(secondSocket.sentMessages[1]).data).toEqual({
+      channels: ['a'],
+      last: 1001
+    });
+
+    secondSocket.triggerMessage(JSON.stringify({
+      type: 'notification',
+      notifications: [{ id: 1002, message: 'update 2', type: 'orm_change', channel: 'a' }]
+    }));
+    expect(cb1).toHaveBeenCalledTimes(1);
+    expect(cb2).toHaveBeenCalledTimes(2);
+
+    // Removing all listeners clears channel state; new subscriptions only include new channels.
+    client.unsubscribe(cb2);
+    const cb3 = vi.fn();
+    client.subscribe(['c'], cb3);
+    expect(secondSocket.sentMessages.length).toBe(3);
+    expect(JSON.parse(secondSocket.sentMessages[2]).data).toEqual({
+      channels: ['c'],
+      last: 1002
+    });
+
+    client.close();
+    expect(client.isConnected).toBe(false);
+  });
 });

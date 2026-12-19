@@ -37,6 +37,8 @@ import {
   fieldWidgetKeyCandidates,
   widgetAcceptsKind,
   resolveFieldWidgetEntry,
+  viewArchInfo,
+  runClearUncommittedCallbacks,
 } from '../../src/extensions/index.js';
 
 describe('Extension contract admission', () => {
@@ -60,7 +62,13 @@ describe('Extension contract admission', () => {
     ];
     const admitted = admitActionHandlers(entries, 'ir.actions.report');
     expect(admitted.map((entry) => entry.key)).toEqual(['*']);
-    expect(admitActionHandlers(entries, 'ir.actions.act_window').length).toBe(2);
+    expect(admitActionHandlers(entries, 'ir.actions.act_window').map((entry) => entry.key)).toEqual([
+      'ir.actions.act_window',
+      '*',
+    ]);
+    expect(
+      admitActionHandlers([['*', fn], ['ir.actions.client', fn]], 'ir.actions.client').map((entry) => entry.key)
+    ).toEqual(['ir.actions.client', '*']);
     expect(admitReportHandlers([['qweb-pdf', fn], ['bad', 1]])).toEqual([{ key: 'qweb-pdf', invoke: fn }]);
   });
 
@@ -90,6 +98,10 @@ describe('Extension contract admission', () => {
     expect(admitted.buttonTemplate).toBe('web.ViewButton');
     expect(admitViewDescriptor({ type: 'bad!' }, ['list'])).toBeNull();
     expect(admitViewDescriptor({ type: 'form' })).toBeNull();
+    expect(admitViewDescriptor({ type: 'form', Controller, Renderer: {} }, ['form'])).toBeNull();
+    expect(admitViewDescriptor({ type: 'form', Controller, props: {} }, ['form'])).toBeNull();
+    expect(admitViewDescriptor({ type: 'form', Controller, SearchModel: { search() {} } }, ['form'])?.SearchModel)
+      .toEqual({ search: expect.any(Function) });
 
     const merged = viewDescriptorProps({ buttonTemplate: 'generic' }, descriptor);
     expect(merged.extra).toBe(1);
@@ -114,6 +126,27 @@ describe('Extension contract admission', () => {
       'ACTION_MANAGER:UPDATE': () => null,
     });
     expect(handlers.map((entry) => entry.name)).toEqual(['ACTION_MANAGER:UPDATE', 'CLEAR-CACHES']);
+
+    // Invalid entries before the valid ones do not consume the admission budget.
+    const crowded: Record<string, any> = {};
+    for (let index = 0; index < EXTENSION_LIMIT + 5; index++) crowded[`ignored_${index}`] = 'not-a-function';
+    crowded['CLEAR-CACHES'] = () => null;
+    expect(admitBusEvents(crowded).map((entry) => entry.name)).toEqual(['CLEAR-CACHES']);
+
+    // Explicit allow-lists can narrow or define the accepted names, but process every subscription.
+    const custom = () => null;
+    const explicit = admitBusEvents(
+      { 'CUSTOM_EVENT': custom, 'CLEAR-CACHES': () => null },
+      ['CUSTOM_EVENT']
+    );
+    expect(explicit).toEqual([{ name: 'CUSTOM_EVENT', invoke: custom }]);
+    expect(admitBusEvents({ 'CUSTOM_EVENT': custom }).length).toBe(0);
+
+    const included = admitBusEvents(
+      Object.fromEntries([['CLEAR-CACHES', custom], ...Array.from({ length: EXTENSION_LIMIT + 3 }, (_, index) => [`ignored_${index}`, 'x'])]),
+      ['CUSTOM_EVENT', 'CLEAR-CACHES']
+    );
+    expect(included.map((entry) => entry.name)).toEqual(['CLEAR-CACHES']);
   });
 
   test('admits field entries and resolves field widgets polymorphically', () => {
@@ -177,6 +210,7 @@ describe('Extension contract admission', () => {
     const resolved = clientActionFromState(byPath, { action: 'my_path', active_id: 5 });
     expect(resolved.tag).toBe('my.tag');
     expect(resolved.context.active_id).toBe(5);
+    expect(clientActionFromState(byPath, { action: 'unknown.client_action' })).toBeNull();
 
     const stateUrl = clientActionStateUrl({ type: 'ir.actions.client', tag: 'my.tag', path: 'my_path' }, { active_id: 5 });
     expect(stateUrl.key).toBe('my_path');
@@ -197,6 +231,12 @@ describe('Extension contract admission', () => {
     expect(admitSearchQuery({ search: 'abc', unknown: 1, search_filters: 'x' })).toEqual({ search: 'abc', search_filters: 'x' });
     expect(viewTypeFor({ view_mode: 'kanban,tree,form' })).toBe('kanban');
     expect(viewTypeFor({ views: [[false, 'form']] })).toBe('form');
+    expect(viewTypeFor({ views: [[false, 'tree'], [false, 'form']] })).toBe('list');
+    expect(viewTypeFor({ view_mode: 'tree,form' })).toBe('list');
+
+    const descriptor = { type: 'form', Controller: () => null };
+    const longArch = '<form>' + '<field name="name"/>'.repeat(400) + '</form>';
+    expect(viewArchInfo({ archInfo: { arch: longArch } }, descriptor).arch).toBe(longArch);
 
     const action = { id: 10, type: 'ir.actions.act_window', name: 'Partners', res_model: 'res.partner', views: [[false, 'list']] };
     const controller = controllerForAction(action, { sequence: 1 });
@@ -220,5 +260,25 @@ describe('Extension contract admission', () => {
 
     const service = { doAction() {}, doActionButton() {}, loadAction() {} };
     expect(actionServiceContract(service).missing).toEqual(['loadState', 'restore', 'switchView']);
+  });
+
+  test('reports failure diagnostics from clear-uncommitted callbacks', async () => {
+    const boom = new Error('save failed');
+    const thrown = await runClearUncommittedCallbacks([
+      { key: 'ok', invoke: async () => true },
+      { key: 'broken', invoke: async () => { throw boom; } },
+    ]);
+    expect(thrown).toEqual({ ok: false, count: 1, index: 1, reason: 'error', error: boom });
+
+    const declined = await runClearUncommittedCallbacks([
+      { key: 'user_cancelled', invoke: async () => false },
+    ]);
+    expect(declined).toEqual({ ok: false, count: 0, index: 0, reason: 'declined' });
+
+    expect(await runClearUncommittedCallbacks([
+      { key: 'one', invoke: async () => true },
+      'not-an-entry',
+      { key: 'two', invoke: async () => undefined },
+    ])).toEqual({ ok: true, count: 2 });
   });
 });

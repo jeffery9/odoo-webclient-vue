@@ -47,6 +47,7 @@ function positive(value: any): number | null {
 function viewCandidate(value: any): string {
   if (typeof value !== 'string') return '';
   const type = value.trim();
+  if (type === 'tree') return 'list';
   return type.length <= MAX_VIEW_TYPE && VIEW_TYPE_RE.test(type) && (VIEW_TYPES as readonly string[]).includes(type) ? type : '';
 }
 

@@ -60,7 +60,9 @@ export const getSavedConfig = (): ClientConfig => {
   const addonMode = isOdooAddonMode();
   return {
     isDevMode: !addonMode,
-    hostUrl: addonMode ? window.location.origin : 'http://localhost:8019',
+    // Both addon mode (same Odoo origin) and standalone Vite dev (same-origin
+    // proxy to VITE_ODOO_TARGET) should call the current origin by default.
+    hostUrl: typeof window !== 'undefined' ? window.location.origin : '',
     dbName: 'atmik_playwright_db',
     username: 'admin',
     password: 'admin'

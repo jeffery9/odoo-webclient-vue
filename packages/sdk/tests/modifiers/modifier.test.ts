@@ -66,4 +66,41 @@ describe('Odoo Modifier DSL Compiler', () => {
     expect(mismatchEval.invisible).toBe(false);
     expect(mismatchEval.readonly).toBe(false);
   });
+
+  test('should evaluate dynamic attrs expressions with the record and environment', () => {
+    const compiled = Modifier.compile({
+      attrs: "{'invisible': [('user_id', '=', uid)], 'readonly': state == 'done'}"
+    });
+    expect(compiled.attrsExpr).toBeTruthy();
+
+    const env = { uid: 2 };
+    expect(Modifier.evaluate(compiled, recordDraft, env)).toEqual({
+      invisible: true,
+      readonly: false,
+      required: false
+    });
+    expect(Modifier.evaluate(compiled, recordActive, env)).toEqual({
+      invisible: false,
+      readonly: true,
+      required: false
+    });
+  });
+
+  test('should isolate modifier evaluation from Object.prototype members', () => {
+    const compiled = Modifier.compile({
+      invisible: "toString == 'leak' or constructor == 'leak'",
+      readonly: 'user_id == 2'
+    });
+    const env = { state: 'draft' };
+    expect(Modifier.evaluate(compiled, { user_id: 2 }, env)).toEqual({
+      invisible: false,
+      readonly: true,
+      required: false
+    });
+  });
+
+  test('should reject malformed modifier expressions explicitly', () => {
+    expect(() => Modifier.compile({ invisible: 'state ==' })).toThrow(/Failed to parse modifier expression/);
+    expect(() => Modifier.compile({ attrs: "{'readonly': [" })).toThrow(/Failed to parse attrs expression/);
+  });
 });

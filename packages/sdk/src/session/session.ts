@@ -27,7 +27,22 @@ export class SessionManager {
   }
 
   get isAuthenticated(): boolean {
-    return this._uid !== null;
+    return this.isValidUid(this._uid);
+  }
+
+  private isValidUid(value: any): value is number {
+    return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
+  }
+
+  private normalizeUid(value: any): number | null {
+    if (typeof value === 'string' && /^\d+$/.test(value.trim())) {
+      value = Number(value.trim());
+    }
+    return this.isValidUid(value) ? value : null;
+  }
+
+  private isPlainRecord(value: any): value is Record<string, any> {
+    return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
   }
 
   get uid(): number | null {
@@ -69,19 +84,24 @@ export class SessionManager {
       password
     });
 
-    if (result) {
-      this._uid = result.uid ?? null;
-      this._name = result.name ?? null;
-      this._db = result.db ?? null;
-      this._companyId = result.company_id ?? null;
-      this._userCompanies = result.user_companies?.allowed_companies || {};
-      this._currencies = result.currencies || {};
-      this._userContext = result.user_context || {};
-      this._csrfToken = result.csrf_token ?? null;
-      
-      // Propagate the CSRF token to the RPCClient for subsequent POST requests
-      this.client.setCSRFToken(this._csrfToken);
+    const uid = this.isPlainRecord(result) ? this.normalizeUid(result.uid) : null;
+    if (uid === null) {
+      this.clearState();
+      throw new Error('Login response did not include a valid user id.');
     }
+
+    this._uid = uid;
+    this._name = typeof result.name === 'string' ? result.name : null;
+    this._db = typeof result.db === 'string' ? result.db : null;
+    this._companyId = this.normalizeUid(result.company_id);
+    this._userCompanies = this.isPlainRecord(result.user_companies?.allowed_companies)
+      ? result.user_companies.allowed_companies : {};
+    this._currencies = this.isPlainRecord(result.currencies) ? result.currencies : {};
+    this._userContext = this.isPlainRecord(result.user_context) ? result.user_context : {};
+    this._csrfToken = typeof result.csrf_token === 'string' ? result.csrf_token : null;
+
+    // Propagate the CSRF token to the RPCClient for subsequent POST requests
+    this.client.setCSRFToken(this._csrfToken);
 
     return result;
   }
@@ -97,16 +117,23 @@ export class SessionManager {
   }
 
   setSessionState(state: Partial<SessionState>): void {
-    if (state.uid !== undefined) this._uid = state.uid;
-    if (state.name !== undefined) this._name = state.name;
-    if (state.db !== undefined) this._db = state.db;
-    if (state.companyId !== undefined) this._companyId = state.companyId;
-    if (state.userCompanies !== undefined) this._userCompanies = state.userCompanies;
-    if (state.currencies !== undefined) this._currencies = state.currencies;
-    if (state.userContext !== undefined) this._userContext = state.userContext;
+    if (!this.isPlainRecord(state)) return;
+    if (state.uid !== undefined) this._uid = this.normalizeUid(state.uid);
+    if (state.name !== undefined) this._name = typeof state.name === 'string' ? state.name : null;
+    if (state.db !== undefined) this._db = typeof state.db === 'string' ? state.db : null;
+    if (state.companyId !== undefined) this._companyId = this.normalizeUid(state.companyId);
+    if (state.userCompanies !== undefined) {
+      this._userCompanies = this.isPlainRecord(state.userCompanies) ? state.userCompanies : {};
+    }
+    if (state.currencies !== undefined) {
+      this._currencies = this.isPlainRecord(state.currencies) ? state.currencies : {};
+    }
+    if (state.userContext !== undefined) {
+      this._userContext = this.isPlainRecord(state.userContext) ? state.userContext : {};
+    }
     if (state.csrfToken !== undefined) {
-      this._csrfToken = state.csrfToken;
-      this.client.setCSRFToken(state.csrfToken);
+      this._csrfToken = typeof state.csrfToken === 'string' ? state.csrfToken : null;
+      this.client.setCSRFToken(this._csrfToken);
     }
   }
 

@@ -91,4 +91,36 @@ describe('Odoo XML Arch & QWeb Compiler', () => {
     expect(compiled.children?.[0].attrs.invisible).toBe("website != ''");
     expect(compiled.children?.[1].attrs.href).toBe('https://example.com?a=1&b=2');
   });
+
+  test('should ignore XML declaration and compile modifiers on sheet and page tags', () => {
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+      <form>
+        <sheet invisible="state == 'done'">
+          <notebook>
+            <page string="Lines" readonly="1">
+              <field name="name"/>
+            </page>
+          </notebook>
+        </sheet>
+      </form>`;
+    const compiled = ArchCompiler.compile(xml);
+    expect(compiled.tag).toBe('form');
+    const sheet = compiled.children?.[0];
+    expect(sheet?.tag).toBe('sheet');
+    expect(sheet?.modifiers?.invisible).toBeTruthy();
+    const page = sheet?.children?.[0]?.children?.[0];
+    expect(page?.tag).toBe('page');
+    expect(page?.modifiers?.readonly).toBe(true);
+  });
+
+  test('should retain both t-if and t-foreach when declared on the same node', () => {
+    const xml = `<form><t t-foreach="lines" t-as="line" t-if="line.active"><field name="name"/></t></form>`;
+    const compiled = ArchCompiler.compile(xml);
+    const loopNode = compiled.children?.[0];
+    expect(loopNode?.type).toBe('foreach');
+    expect(loopNode?.expr).toBe('lines');
+    expect(loopNode?.as).toBe('line');
+    expect(loopNode?.ifExpr).toBe('line.active');
+    expect(loopNode?.children?.[0].attrs.name).toBe('name');
+  });
 });

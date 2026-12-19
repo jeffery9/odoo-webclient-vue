@@ -17,9 +17,10 @@ built with Element Plus `ElTour`.
 ## How it plugs in
 
 1. `assets` publishes `static/src/js/spotlight_tour.js` through
-   `webclient_vue.assets_custom`. Odoo wraps it in `odoo.define(name, [],
-   factory)`; the shell's inline shim executes that factory without loading
-   Odoo's native asset loader.
+   `webclient_vue.assets_custom`. Because the shell loads Odoo's native
+   runtime bundle (`webclient_vue.assets_runtime`) first, Odoo wraps the script
+   in `odoo.define(name, deps, factory)` and runs it through the real native
+   `odoo.loader`; no `odoo.define` shim is involved.
 2. Because that bundle loads before the Vue shell bundle, the script queues a
    `WEB_CLIENT_READY` listener on the bootstrapped `window.odooWebclientVue`.
 3. When the shell is ready, the listener builds a plain-object Vue component

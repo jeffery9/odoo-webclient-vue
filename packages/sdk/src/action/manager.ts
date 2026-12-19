@@ -1,4 +1,5 @@
 import { RPCClient } from '../rpc/client.js';
+import { Domain } from '../domain/parser.js';
 import { admitActionHandlers, admitReportHandlers, viewTypeFor, actionDialogInfo } from '../extensions/index.js';
 
 export interface ActionDescriptor {
@@ -117,17 +118,15 @@ export class ActionManager {
   async doAction(action: ActionDescriptor): Promise<any> {
     if (!action || typeof action !== 'object') return null;
 
-    if (!this.dispatcher) {
-      const registered = admitActionHandlers(this.getActionHandlerEntries(), action.type);
-      if (registered.length > 0 && !action.target) {
-        for (const handler of registered) {
-          const result = await handler.invoke(action, { actionManager: this, client: this.client });
-          if (result && typeof result === 'object') {
-            return this.doAction(result as ActionDescriptor);
-          }
-          return result;
-        }
+    const registered = admitActionHandlers(this.getActionHandlerEntries(), action.type);
+    for (const handler of registered) {
+      const result = await handler.invoke(action, { actionManager: this, client: this.client });
+      if (result === undefined || result === null || result === false) continue;
+      if (typeof result === 'object') {
+        if (result === action) break;
+        return this.doAction(result as ActionDescriptor);
       }
+      return result;
     }
 
     if (this.dispatcher) {
@@ -157,7 +156,8 @@ export class ActionManager {
 
     const baseContext: Record<string, any> = { ...(params.context || {}) };
     const extra: Record<string, any> = {};
-    if (params.resId) {
+    const hasResId = params.resId !== undefined && params.resId !== null;
+    if (hasResId) {
       baseContext.active_id = params.resId;
       baseContext.active_ids = params.resIds || [params.resId];
       baseContext.active_model = params.resModel;
@@ -176,10 +176,10 @@ export class ActionManager {
       throw new Error(`Unsupported button type "${params.type}" on "${params.name}".`);
     }
 
-    let args: any[] = [params.resId ? [params.resId] : (params.resIds || [])];
+    let args: any[] = [hasResId ? [params.resId] : (params.resIds || [])];
     if (params.args) {
       try {
-        const parsed = JSON.parse(params.args.replace(/'/g, '"'));
+        const parsed = Domain.parseString(params.args.trim());
         if (Array.isArray(parsed)) args = args.concat(parsed);
       } catch {
         // Odoo ignores malformed button args as well.

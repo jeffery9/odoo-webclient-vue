@@ -27,7 +27,20 @@ check(manifest.get("installable") is True, "manifest installable")
 check(manifest.get("version", "").startswith("20.0."), "manifest version targets Odoo 20")
 check({"base", "web", "bus"} <= set(manifest.get("depends", [])), "manifest depends on base/web/bus")
 check("views/webclient_shell.xml" in manifest.get("data", []), "manifest data lists shell template")
-check(manifest.get("assets", {}).get("webclient_vue.assets_custom") == [], "custom asset channel")
+assets = manifest.get("assets", {})
+check(assets.get("webclient_vue.assets_custom") == [], "custom asset channel")
+runtime_assets = assets.get("webclient_vue.assets_runtime", [])
+check(isinstance(runtime_assets, list), "runtime asset bundle declared")
+if isinstance(runtime_assets, list):
+    check(("include", "web.assets_web") in runtime_assets, "runtime bundle includes web.assets_web")
+    check(
+        ("remove", "web/static/src/main.js") in runtime_assets,
+        "runtime bundle removes native main.js auto-boot",
+    )
+    check(
+        ("remove", "web/static/src/start.js") in runtime_assets,
+        "runtime bundle removes native start.js auto-boot",
+    )
 
 for relative in (
     "__init__.py",
@@ -77,12 +90,20 @@ if template_path.exists():
             'meta name="webclient-vue-addon"',
             'odoo.__session_info__',
             "odooWebclientVue",
+            't-call-assets="webclient_vue.assets_runtime"',
             't-call-assets="webclient_vue.assets_custom"',
-            "odoo.define = function",
             "vue_asset_js",
             "vue_asset_css",
         ):
             check(needle in xml, f"shell template missing {needle}")
+        check("odoo.define = function" not in xml, "shell template still ships an odoo.define shim")
+        runtime_at = xml.find('t-call-assets="webclient_vue.assets_runtime"')
+        custom_at = xml.find('t-call-assets="webclient_vue.assets_custom"')
+        module_at = xml.find('type="module"')
+        check(
+            -1 < runtime_at < custom_at < module_at,
+            "native runtime must load before custom assets and the Vue module",
+        )
 
 manifest_path = ADDON / "static" / "webclient" / ".vite" / "manifest.json"
 if manifest_path.exists():

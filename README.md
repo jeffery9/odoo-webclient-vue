@@ -1,6 +1,6 @@
 # Odoo Web Client Vue (`odoo-webclient-vue`)
 
-[![Vitest Unit Tests](https://img.shields.io/badge/Vitest-296%2F296%20Passed-brightgreen)](https://github.com/jeffery9/odoo-webclient-vue)
+[![Vitest Unit Tests](https://img.shields.io/badge/Vitest-300%2F300%20Passed-brightgreen)](https://github.com/jeffery9/odoo-webclient-vue)
 [![Framework](https://img.shields.io/badge/Framework-Vue%203-4fc08d)](https://vuejs.org/)
 [![Language](https://img.shields.io/badge/Language-TypeScript-blue)](https://www.typescriptlang.org/)
 [![Odoo Version](https://img.shields.io/badge/Odoo-v20%20baseline-714B67)](https://www.odoo.com/)
@@ -52,6 +52,28 @@ Implements Odoo's classic `<sheet>` card view with advanced responsive CSS grid 
   <img src="./docs/images/form-view.png" width="800px" alt="Odoo Web Client Vue - Form View"/>
 </p>
 
+### 🧩 5. Addon-Mode Vue Shell on Odoo 20.0 (Real Browser Captures)
+Captured from the live Docker Compose stack (`http://localhost:8079`) after the `webclient_vue` addon takeover, with Odoo's native runtime loaded identity-stable behind the Vue shell.
+
+| Vue shell home / app switcher | Apps kanban with real menus, icons and facets |
+| :---: | :---: |
+| <img src="./docs/images/shell-home-menu.png" width="400px" alt="Odoo Web Client Vue - Shell Home Menu"/> | <img src="./docs/images/shell-apps-kanban.png" width="400px" alt="Odoo Web Client Vue - Apps Kanban"/> |
+
+| Customers list and search bar | Filters / quick-search dropdown |
+| :---: | :---: |
+| <img src="./docs/images/shell-customers-list.png" width="400px" alt="Odoo Web Client Vue - Customers List"/> | <img src="./docs/images/shell-search-filters.png" width="400px" alt="Odoo Web Client Vue - Search Filters"/> |
+
+| User form with notebook tabs | Profile menu in the Vue navbar |
+| :---: | :---: |
+| <img src="./docs/images/shell-users-form.png" width="400px" alt="Odoo Web Client Vue - User Form"/> | <img src="./docs/images/shell-profile-menu.png" width="400px" alt="Odoo Web Client Vue - Profile Menu"/> |
+
+### 🧩 6. Vue-Authored Addon Component & Native Fallback
+`webclient_vue_ux_demo` ships a plain-JS Vue component through `webclient_vue.assets_custom`; the Element Plus `ElTour` runs over the Vue shell. Routes or surfaces without a Vue implementation still hand off to Odoo's native Web Client (`?webclient=odoo`) instead of rendering a stub.
+
+| Spotlight tour (`ElTour`) from a Vue addon | Native Odoo Web Client fallback |
+| :---: | :---: |
+| <img src="./docs/images/shell-spotlight-tour.png" width="400px" alt="Odoo Web Client Vue - Spotlight Tour Addon"/> | <img src="./docs/images/shell-native-fallback.png" width="400px" alt="Odoo Web Client Vue - Native Fallback"/> |
+
 ---
 
 ## 🌟 Key Highlights & Architectural Advantages
@@ -82,20 +104,52 @@ Implements Odoo's classic `<sheet>` card view with advanced responsive CSS grid 
 ```
 odoo-webclient-vue/
 ├── packages/
-│   ├── sdk/                # Core Odoo SDK (RPC, Domain parsing, Modifiers, Context, Session)
-│   └── vue-runtime/        # Vue view renderers, widget component registry, QWeb engine
+│   ├── sdk/                # @odoo/sdk — framework-free semantic core (RPC, session, ORM, Domain/Context/Modifiers, Arch/QWeb IR, actions)
+│   └── vue-runtime/        # @odoo/vue-runtime — Vue renderers, widgets, registries, shell primitives, QWeb engine
 ├── apps/
-│   └── web-client/         # Root SPA app shell (Vite proxy config, state, tailwind themes)
-├── TODO.md                 # Master Open Source Roadmap (Phases 1-12)
+│   └── web-client/         # Vue 3 shell orchestrator, ecosystem adapters, addon bridge, global styles
+├── addons/
+│   ├── webclient_vue/      # Odoo 20 addon: serves the Vue shell, reuses native runtime, publishes assets_custom channel
+│   └── webclient_vue_ux_demo/ # Example addon: Vue component shipped via assets_custom + bridge
+├── scripts/                # build-addon.mjs (Vite → addon static bundle), check-addon.py (manifest/template/bundle checks)
+├── docs/                   # Deployment guide, verification report, screenshot gallery
+├── TODO.md                 # Feasibility roadmap and progress board
 ├── QUICKSTART.md           # Step-by-step installation, compilation, and dev setup
-└── ARCHITECTURE.md         # In-depth architectural design guidelines
+└── ARCHITECTURE.md         # In-depth architectural design and layer responsibilities
 ```
+
+### Layer responsibilities and relationships
+
+| Layer | Path | Responsibility | Depends on |
+| :--- | :--- | :--- | :--- |
+| **SDK** | `packages/sdk` (`@odoo/sdk`) | Framework-agnostic semantic core: JSON-RPC/session/bus, Domain & Context/Expression/Modifier runtimes, reactive `RecordProxy` ORM, `ActionManager`/router, Arch/QWeb Semantic IR compilers and extension admission rules. | Odoo JSON-RPC only — never Vue or app code. |
+| **Vue Runtime** | `packages/vue-runtime` (`@odoo/vue-runtime`) | Vue presentation runtime consuming the SDK: registries (`componentRegistry`, `rendererRegistry`, `viewWidgetRegistry`, `shellRegistry`), composables, view renderers, field/composite widgets, dialog/notebook/chatter primitives and DI/event bus. | `@odoo/sdk` + host Vue runtime. |
+| **Web Client** | `apps/web-client` | Shell orchestrator: bootstrap, progressive `ShellSurface` regions, routing/history sync, session/company state, workspace action dispatch, Element Plus/ECharts/Tiptap/etc. adapters, `window.odooWebclientVue` bridge and `runtime` exposure. | `@odoo/sdk`, `@odoo/vue-runtime`, native runtime via bridge. |
+| **Addons** | `addons/webclient_vue`, `addons/webclient_vue_ux_demo` | Odoo server/deployment boundary: `webclient_vue` inherits `Home.web_client`, serves the shell template, reuses `web.assets_web` as `assets_runtime` (minus `main.js`/`start.js`) and defines `assets_custom`. Demo addon shows third-party Vue authoring via the bridge. | Odoo 20 server, `web.assets_web`, built `web-client` bundle. |
+
+```text
+Odoo 20 Server (DB, auth, session, menus, actions, ORM RPC)
+        │
+addons/webclient_vue ── serves shell + assets_runtime + assets_custom
+        │                         │
+        │                         └── native Odoo runtime (OWL, registry, env, patch, services, QWeb, ORM, views)
+        │                                identity-stable substrate — never re-identified
+        ▼
+apps/web-client (shell surfaces + action orchestration + ecosystem adapters + addon bridge)
+        ├── packages/vue-runtime (renderers, widgets, registries, shell primitives)
+        └── packages/sdk (RPC, session, ORM, Domain/Context/Modifiers, Arch IR, actions/router)
+```
+
+Only the shell surface is replaced; the native Odoo runtime remains the loaded substrate. Custom addons ship plain-JS Vue components through `webclient_vue.assets_custom` and register via `window.odooWebclientVue` (or override a shell surface), while native OWL `registry.add` / `patch` extensions remain the compatibility baseline. See [ARCHITECTURE.md](./ARCHITECTURE.md#21-workspace-layers-sdk-vue-runtime-web-client-addons) for the full responsibility matrix and boundaries.
 
 ---
 
 ## 🚀 Quick Start & Development
 
-We support a **dual-boot setup** allowing you to either develop in a sandboxed local Vite proxy server or package and deploy directly into a production Odoo addon.
+Two deployment modes are supported and verified live:
+
+- **Mode A — `webclient_vue` Odoo addon (recommended):** install the addon in Odoo and serve the Vue shell from Odoo's own HTTP port and origin, with no separate Node/static server or additional port. Session, CSRF, menus and ORM RPC are shared; plain-JS Vue extensions load automatically via `webclient_vue.assets_custom`.
+- **Mode B — standalone `apps/web-client` app (optional):** run the Vite app separately for local development, preview or a decoupled frontend, proxying to Odoo via `VITE_ODOO_TARGET`. The `window.odooWebclientVue` bridge is installed, but extension scripts must be imported/included by the standalone app. See **[Two deployment modes](./docs/odoo-addon-deployment.md#two-deployment-modes)** for the full comparison.
 
 ### Quick Start (NPM Workspaces)
 
@@ -107,7 +161,7 @@ cd odoo-webclient-vue
 # Install and bootstrap the workspaces
 npm install
 
-# Run unit tests (296 tests passing across all workspaces)
+# Run unit tests (300 tests passing across all workspaces)
 npm run test
 
 # Compile and build production assets
@@ -120,9 +174,13 @@ npm run build:addon
 npm run check:addon
 ```
 
-### Deploy as an Odoo Module
+### Deploy as an Odoo Module (Recommended)
 
-The repository ships a feasibility Odoo 20 addon at `addons/webclient_vue`. Build the bundle with `npm run build:addon`, add the repository's `addons` directory to Odoo's `addons_path`, update the Apps list and install **WebClient Vue**. The module inherits Odoo's `Home.web_client`, keeps Odoo authentication, sessions, CSRF, menus and ORM endpoints, and progressively serves the Vue shell at `/web`, `/odoo` and `/scoped_app` (including `/odoo/...` deep links and browser history routing) as a feasibility witness: views, client actions and shell surfaces without a Vue implementation are handed back to the native Odoo Web Client instead of showing a stub. Native Odoo `HttpCase` tests live in `addons/webclient_vue/tests/`. A production shell replacement must additionally preserve the runtime substrate and extension mounts; this addon does not claim that conformance gate. See **[docs/odoo-addon-deployment.md](./docs/odoo-addon-deployment.md)** for details, native test commands and documented boundaries.
+The repository ships a feasibility Odoo 20 addon at `addons/webclient_vue`. Build the bundle with `npm run build:addon`, add the repository's `addons` directory to Odoo's `addons_path`, update the Apps list and install **WebClient Vue**. Odoo serves the compiled Vue shell from its own HTTP port and origin (no separate server or additional port), sharing session cookies, CSRF tokens, menus and ORM RPC endpoints. The module inherits Odoo's `Home.web_client`, keeps Odoo authentication, sessions, CSRF, menus and ORM endpoints, and progressively serves the Vue shell at `/web`, `/odoo` and `/scoped_app` (including `/odoo/...` deep links and browser history routing) as a feasibility witness: views, client actions and shell surfaces without a Vue implementation are handed back to the native Odoo Web Client instead of showing a stub. Native Odoo `HttpCase` tests live in `addons/webclient_vue/tests/`. A production shell replacement must additionally preserve the runtime substrate and extension mounts; this addon does not claim that conformance gate. See **[docs/odoo-addon-deployment.md](./docs/odoo-addon-deployment.md)** for details, native test commands and documented boundaries.
+
+### Optional: Run the Standalone Web Client App
+
+`apps/web-client` can be run independently with Vite (for local development, preview or a decoupled frontend deployment), proxying to an Odoo backend. This is optional and not required when deploying `webclient_vue`; see **[QUICKSTART.md](./QUICKSTART.md)** for the Vite proxy workflow and configuration.
 
 *For more details on connecting to a live Odoo database, running Vite dev proxy servers, and packaging assets, please refer to our **[Developer Quick Start Guide](./QUICKSTART.md)**.*
 
