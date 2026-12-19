@@ -2,17 +2,22 @@ import { defineComponent, h, inject, computed } from 'vue';
 import { ACTION_MANAGER_KEY } from '../di.js';
 import { OdooCard } from '../components/OdooCard.js';
 import { collaborationRegistry } from '../registry.js';
+import { collectTemplates } from '../qweb/engine.js';
 
 export const KanbanRenderer = defineComponent({
   name: 'KanbanRenderer',
   props: {
     arch: { type: Object, required: true },
     records: { type: Array, required: true },
-    model: { type: String, required: false }
+    model: { type: String, required: false },
+    fields: { type: Object, default: () => ({}) },
+    groups: { type: Array, default: null }
   },
   emits: ['selectRecord'],
   setup(props, { emit }) {
     const groupByField = computed(() => props.arch?.attrs?.default_group_by || '');
+    const templates = computed(() => collectTemplates(props.arch));
+    const cardTemplate = computed(() => templates.value?.card || null);
 
     // Dynamically derive relational/selection groups from active record set
     const columns = computed(() => {
@@ -83,6 +88,9 @@ export const KanbanRenderer = defineComponent({
         key: rec.id,
         arch: props.arch,
         record: rec,
+        fields: props.fields,
+        templates: templates.value,
+        cardTemplate: cardTemplate.value,
         draggable: true,
         onDragstart: (e: DragEvent) => onDragStart(e, rec.id),
         onClick: () => handleSelectCard(rec)
@@ -103,6 +111,26 @@ export const KanbanRenderer = defineComponent({
     };
 
     return () => {
+      // 0. Server-side grouped columns (selected via Group By in the search bar)
+      const serverGroups = Array.isArray(props.groups) ? props.groups as any[] : null;
+      if (serverGroups && serverGroups.length > 0) {
+        return h('div', {
+          class: 'o_kanban_board o_kanban_grouped flex gap-4 overflow-x-auto p-6 bg-slate-50/50 min-h-[500px]',
+          style: 'box-sizing: border-box; align-items: flex-start;'
+        }, serverGroups.map((group) => {
+          return h('div', {
+            key: group.key,
+            class: 'o_kanban_group flex-shrink-0 w-[280px] bg-slate-100/70 border border-slate-200/50 rounded-2xl p-4 flex flex-col gap-3 min-h-[400px]'
+          }, [
+            h('div', { class: 'o_kanban_group_header flex items-center justify-between border-b border-slate-200/40 pb-2 mb-1' }, [
+              h('span', { class: 'o_group_label text-sm font-bold text-slate-700' }, group.label),
+              h('span', { class: 'o_group_count text-xs font-semibold px-2.5 py-0.5 bg-slate-200 text-slate-500 rounded-full' }, String(group.count))
+            ]),
+            h('div', { class: 'o_kanban_cards_container flex flex-col gap-2.5 overflow-y-auto max-h-[70vh]' }, (group.records || []).map(renderCard))
+          ]);
+        }));
+      }
+
       // 1. Render Column Lanes Board (Kanban Pipeline Mode)
       if (groupByField.value && columns.value.length > 0) {
         return h('div', {

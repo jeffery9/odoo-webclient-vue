@@ -1,6 +1,65 @@
 import { describe, test, expect, vi } from 'vitest';
-import { ElCheckboxGroup } from 'element-plus';
-import { SearchView, SearchPanelRenderer, getPrimaryRange, getComparisonRange } from '../../src/renderers/SearchView.js';
+import {
+  SearchView,
+  SearchPanelRenderer,
+  buildSearchDomain,
+  extractSearchDefaults,
+  getPrimaryRange,
+  getComparisonRange,
+  getDateFilterPeriodRange,
+  buildDateFilterDomain,
+  parseDateFilterToken,
+  formatDateFilterSelection,
+  isSelectPopoverTarget
+} from '../../src/renderers/SearchView.js';
+import { ElSelectV2 } from 'element-plus';
+
+const collect = (vnode: any, predicate: (n: any) => boolean, out: any[] = []): any[] => {
+  if (!vnode || typeof vnode !== 'object') return out;
+  if (Array.isArray(vnode)) {
+    vnode.forEach((child) => collect(child, predicate, out));
+    return out;
+  }
+  if (predicate(vnode)) out.push(vnode);
+  const children = vnode.children;
+  if (Array.isArray(children)) {
+    children.forEach((child) => collect(child, predicate, out));
+  } else if (children && typeof children === 'object') {
+    Object.values(children).forEach((child) => collect(child, predicate, out));
+  }
+  return out;
+};
+
+const byClass = (vnode: any, cls: string) =>
+  collect(vnode, (n: any) => {
+    const c = n.props?.class;
+    if (!c) return false;
+    return typeof c === 'string' ? c.includes(cls) : Array.isArray(c) && c.join(' ').includes(cls);
+  });
+
+const baseArch = {
+  attrs: { string: 'Search Sample' },
+  tag: 'search',
+  children: [
+    {
+      tag: 'field',
+      attrs: {
+        name: 'name',
+        string: 'Name',
+        filter_domain: "['|', ('name', 'ilike', self), ('code', 'ilike', self)]"
+      }
+    },
+    { tag: 'field', attrs: { name: 'user_id', string: 'Responsible' } },
+    { tag: 'filter', attrs: { string: 'Draft', name: 'draft', domain: "[('state', '=', 'draft')]" } },
+    { tag: 'separator' },
+    {
+      tag: 'group',
+      children: [
+        { tag: 'filter', attrs: { string: 'Salesperson', name: 'groupby_user', context: "{'group_by': 'user_id'}" } }
+      ]
+    }
+  ]
+};
 
 describe('SearchView and SearchPanelRenderer', () => {
   const searchArch = {
@@ -19,159 +78,132 @@ describe('SearchView and SearchPanelRenderer', () => {
     ]
   };
 
-  test('should render SearchView multi-criteria input grid, filters, and groupbys successfully', () => {
-    const fieldValues = { name: '', user_id: null };
-    const activeFilters: string[] = [];
-    const activeGroupBys: string[] = [];
+  test('builds Odoo domains from filter_domain, predefined filters and group_bys', () => {
+    const state = buildSearchDomain(
+      baseArch,
+      { name: 'sale', user_id: 7 },
+      ['draft'],
+      ['groupby_user'],
+      { user_id: { type: 'many2one', relation: 'res.users' } }
+    );
+    expect(state.groupBy).toEqual(['user_id']);
+    expect(state.domain).toEqual([
+      '|', ['name', 'ilike', 'sale'], ['code', 'ilike', 'sale'],
+      ['user_id', '=', 7],
+      ['state', '=', 'draft']
+    ]);
+  });
 
+  test('renders Odoo-style search bar with input, filters and group-by menus', () => {
     const cpInstance = SearchView as any;
     const renderFn = cpInstance.setup({
-      arch: searchArch,
-      fieldValues,
-      activeFilters,
-      activeGroupBys
-    }, {});
+      arch: baseArch,
+      fieldValues: { name: '', user_id: '' },
+      activeFilters: [],
+      activeGroupBys: [],
+      fields: {}
+    }, { emit: vi.fn() });
     const vnode = renderFn();
 
     expect(vnode.type).toBe('div');
     expect(vnode.props.class).toContain('o_odoo_search_view');
 
-    const gridDiv = vnode.children[1];
-    expect(gridDiv.props.class).toContain('grid');
-    expect(gridDiv.children.length).toBe(2); // name, user_id inputs
-    expect(gridDiv.children[0].children[0].children).toBe('Name');
-    expect(gridDiv.children[1].children[0].children).toBe('Responsible');
+    const inputs = byClass(vnode, 'o_search_input');
+    expect(inputs.length).toBe(1);
+    expect(inputs[0].props.placeholder).toBe('Search Sample');
 
-    const combinedDiv = vnode.children[2];
-    expect(combinedDiv.props.class).toContain('o_predefined_filters_row');
-
-    // First child is the Filters group
-    const filtersGroup = combinedDiv.children[0];
-    expect(filtersGroup.children[0].children).toBe('快捷过滤 (Quick Filters):');
-    expect(filtersGroup.children[1].type).toBe(ElCheckboxGroup);
-
-    // Divider and GroupBys are removed from the predefined filters row!
-    expect(combinedDiv.children[1]).toBeUndefined();
+    expect(byClass(vnode, 'o_search_filters_btn').length).toBe(1);
+    expect(byClass(vnode, 'o_search_groupby_btn').length).toBe(1);
   });
 
-  test('should render SearchPanelRenderer hierarchical sidebar successfully', () => {
-    const cpInstance = SearchPanelRenderer as any;
-    const renderFn = cpInstance.setup({
-      arch: searchArch
-    }, {});
-    const vnode = renderFn();
-
-    expect(vnode.type).toBe('aside');
-    expect(vnode.props.class).toContain('o_search_panel_renderer');
-
-    const treeContainer = vnode.children[1];
-    expect(treeContainer.children[0].children).toBe('Category');
-    
-    const treeProps = treeContainer.children[1].props;
-    expect(treeProps.renderContent).toBeDefined();
-
-    // Verify dynamic Font Awesome node rendering
-    const h_mock = (tag: string, props: any, children: any) => ({ tag, props, children });
-    const renderedNode = treeProps.renderContent(h_mock, { node: { label: 'VIP' } });
-    expect(renderedNode.tag).toBe('span');
-    expect(renderedNode.children[0].props.class).toBe('fa fa-users');
-    expect(renderedNode.children[1].children).toBe('VIP');
-  });
-
-  test('should compute correct primary and comparison date ranges for YoY and MoM', () => {
-    const [thisYearStart, thisYearEnd] = getPrimaryRange('this_year', null);
-    const currentYear = new Date().getFullYear();
-    expect(thisYearStart).toBe(`${currentYear}-01-01`);
-    expect(thisYearEnd).toBe(`${currentYear}-12-31`);
-
-    // Test YoY (-1 year offset)
-    const [yoyStart, yoyEnd] = getComparisonRange('2026-08-01', '2026-08-31', 'yoy');
-    expect(yoyStart).toBe('2025-08-01');
-    expect(yoyEnd).toBe('2025-08-31');
-
-    // Test MoM (length of period offset, 31 days)
-    const [momStart, momEnd] = getComparisonRange('2026-08-01', '2026-08-31', 'mom');
-    expect(momStart).toBe('2026-07-01');
-    expect(momEnd).toBe('2026-07-31');
-  });
-
-  test('should initialize with collapsed advanced panel and toggle visibility upon click', () => {
-    const arch = {
-      tag: 'search',
-      children: [
-        { tag: 'field', attrs: { name: 'name', string: 'Name' } }
-      ]
-    };
-    const fieldValues = { name: '' };
+  test('typing text and pressing Enter applies the first search field and emits update:fieldValues', () => {
     const cpInstance = SearchView as any;
+    const emitMock = vi.fn();
     const renderFn = cpInstance.setup({
-      arch,
-      fieldValues,
+      arch: baseArch,
+      fieldValues: { name: '', user_id: '' },
       activeFilters: [],
-      activeGroupBys: []
-    }, {});
-
-    // 1. Initial State: showAdvancedPanel is false.
-    let vnode = renderFn();
-
-    expect(vnode.children[3].props.class).toContain('o_adv_toggle_bar');
-    const toggleBtn = vnode.children[3].children[0];
-    expect(toggleBtn.props.class).toContain('o_adv_toggle_btn');
-    expect(toggleBtn.children[1].children).toBe('展开高级分析与自定义筛选 (含 统计期间对比、同环比分析、自定义多字段过滤条件)');
-
-    // Advanced panel card should be null initially
-    expect(vnode.children[4]).toBeNull();
-
-    // 2. Click the expand button to toggle it
-    vnode.children[3].props.onClick();
-
-    // 3. Expanded State: showAdvancedPanel is true.
-    vnode = renderFn();
-    const updatedToggleBtn = vnode.children[3].children[0];
-    expect(updatedToggleBtn.children[1].children).toBe('收起高级分析与自定义筛选');
-
-    const expandedPanel = vnode.children[4];
-    expect(expandedPanel).not.toBeNull();
-    expect(expandedPanel.props.class).toContain('o_adv_panel_card');
-  });
-
-  test('should render Tabbed Advanced Search Hub when expanded', () => {
-    const arch = {
-      tag: 'search',
-      children: [
-        { tag: 'field', attrs: { name: 'name', string: 'Name' } }
-      ]
-    };
-    const cpInstance = SearchView as any;
-    const renderFn = cpInstance.setup({
-      arch,
-      fieldValues: { name: '' },
-      activeFilters: [],
-      activeGroupBys: []
-    }, {});
+      activeGroupBys: [],
+      fields: {}
+    }, { emit: emitMock });
 
     let vnode = renderFn();
-    // Expand the panel (at children index 3)
-    vnode.children[3].props.onClick();
-
+    let input = byClass(vnode, 'o_search_input')[0];
+    input.props.onInput({ target: { value: 'sale' } });
     vnode = renderFn();
-    const expandedPanel = vnode.children[4];
-    expect(expandedPanel).not.toBeNull();
-    expect(expandedPanel.props.class).toContain('o_adv_panel_card');
-    
-    // The inner container should be an ElTabs component
-    const elTabs = expandedPanel.children[0];
-    expect(elTabs.props.modelValue).toBe('query_table');
-    
-    // It should contain 3 ElTabPane children
-    const panes = elTabs.children.default();
-    expect(panes.length).toBe(3);
-    expect(panes[0].props.name).toBe('query_table');
-    expect(panes[1].props.name).toBe('group_by');
-    expect(panes[2].props.name).toBe('period_analysis');
+    input = byClass(vnode, 'o_search_input')[0];
+    expect(input.props.value).toBe('sale');
+    input.props.onKeydown({ key: 'Enter' });
+
+    expect(emitMock).toHaveBeenCalledWith('update:fieldValues', { name: 'sale', user_id: '' });
   });
 
-  test('should render searchbar badges and support click-to-cancel', () => {
+  test('field suggestions choose the field used for the search text', () => {
+    const cpInstance = SearchView as any;
+    const emitMock = vi.fn();
+    const renderFn = cpInstance.setup({
+      arch: baseArch,
+      fieldValues: { name: '', user_id: '' },
+      activeFilters: [],
+      activeGroupBys: [],
+      fields: {}
+    }, { emit: emitMock });
+
+    let vnode = renderFn();
+    const input = byClass(vnode, 'o_search_input')[0];
+    input.props.onInput({ target: { value: 'Admin' } });
+    vnode = renderFn();
+    const suggestions = byClass(vnode, 'o_search_field_suggestion');
+    expect(suggestions.length).toBe(2);
+    suggestions[1].props.onClick();
+    expect(emitMock).toHaveBeenCalledWith('update:fieldValues', { name: '', user_id: 'Admin' });
+  });
+
+  test('filters dropdown lists predefined filters and toggles active filters', () => {
+    const cpInstance = SearchView as any;
+    const emitMock = vi.fn();
+    const renderFn = cpInstance.setup({
+      arch: baseArch,
+      fieldValues: {},
+      activeFilters: [],
+      activeGroupBys: [],
+      fields: {}
+    }, { emit: emitMock });
+
+    let vnode = renderFn();
+    byClass(vnode, 'o_search_filters_btn')[0].props.onClick({ stopPropagation: () => {} });
+    vnode = renderFn();
+
+    const menu = byClass(vnode, 'o_search_filters_menu')[0];
+    expect(menu).toBeDefined();
+    const items = byClass(vnode, 'o_filter_item');
+    expect(items.length).toBe(1);
+    expect(items[0].children[1].children).toBe('Draft');
+    items[0].props.onClick();
+    expect(emitMock).toHaveBeenCalledWith('update:activeFilters', ['draft']);
+  });
+
+  test('group by dropdown toggles active group bys', () => {
+    const cpInstance = SearchView as any;
+    const emitMock = vi.fn();
+    const renderFn = cpInstance.setup({
+      arch: baseArch,
+      fieldValues: {},
+      activeFilters: [],
+      activeGroupBys: [],
+      fields: {}
+    }, { emit: emitMock });
+
+    let vnode = renderFn();
+    byClass(vnode, 'o_search_groupby_btn')[0].props.onClick({ stopPropagation: () => {} });
+    vnode = renderFn();
+    const items = byClass(vnode, 'o_groupby_item');
+    expect(items.length).toBe(1);
+    items[0].props.onClick();
+    expect(emitMock).toHaveBeenCalledWith('update:activeGroupBys', ['groupby_user']);
+  });
+
+  test('renders searchbar facets and supports click-to-cancel', () => {
     const searchArch = {
       tag: 'search',
       children: [
@@ -194,22 +226,186 @@ describe('SearchView and SearchPanelRenderer', () => {
     }, { emit: emitMock });
 
     const vnode = renderFn();
-    // Validate facet badges container
-    const facetsNode = vnode.children.find((c: any) => c && c.props && c.props.class && c.props.class.includes('o_searchview_facets'));
-    expect(facetsNode).toBeDefined();
+    const filters = byClass(vnode, 'o_search_facet_filter');
+    const fields = byClass(vnode, 'o_search_facet_field');
+    expect(filters.length).toBe(1);
+    expect(fields.length).toBe(1);
+    expect(fields[0].children[0].children).toBe('Name: Screwdriver');
 
-    // The facets row should contain badges for active filters and explicit search values
-    const badges = facetsNode.children.flat().filter(Boolean);
-    expect(badges.length).toBe(2); // One for filter: draft, one for field: name
-
-    // Trigger close on the draft filter badge
-    const filterBadge = badges[0];
-    filterBadge.props.onClose();
+    byClass(filters[0], 'o_search_facet_close')[0].props.onClick();
     expect(emitMock).toHaveBeenCalledWith('update:activeFilters', []);
 
-    // Trigger close on the name field badge
-    const fieldBadge = badges[1];
-    fieldBadge.props.onClose();
+    byClass(fields[0], 'o_search_facet_close')[0].props.onClick();
     expect(emitMock).toHaveBeenCalledWith('update:fieldValues', { name: '' });
+  });
+
+  test('should compute correct primary and comparison date ranges for YoY and MoM', () => {
+    const [thisYearStart, thisYearEnd] = getPrimaryRange('this_year', null);
+    const currentYear = new Date().getFullYear();
+    expect(thisYearStart).toBe(`${currentYear}-01-01`);
+    expect(thisYearEnd).toBe(`${currentYear}-12-31`);
+
+    const [yoyStart, yoyEnd] = getComparisonRange('2026-08-01', '2026-08-31', 'yoy');
+    expect(yoyStart).toBe('2025-08-01');
+    expect(yoyEnd).toBe('2025-08-31');
+
+    const [momStart, momEnd] = getComparisonRange('2026-08-01', '2026-08-31', 'mom');
+    expect(momStart).toBe('2026-07-01');
+    expect(momEnd).toBe('2026-07-31');
+  });
+
+  test('should render SearchPanelRenderer sidebar sections and emit in-domain filters', () => {
+    const cpInstance = SearchPanelRenderer as any;
+    const emitMock = vi.fn();
+    const renderFn = cpInstance.setup({
+      arch: searchArch,
+      fields: { category_id: { type: 'many2one', relation: 'res.product.category', string: 'Category' } }
+    }, { emit: emitMock });
+    const vnode = renderFn();
+
+    expect(vnode.type).toBe('aside');
+    const asideClass = Array.isArray(vnode.props.class) ? vnode.props.class.join(' ') : String(vnode.props.class);
+    expect(asideClass).toContain('o_search_panel_renderer');
+
+    const section = vnode.children[0];
+    expect(section.props.class).toContain('o_search_panel_section');
+    expect(section.children[0].children).toBe('Category');
+
+    const treeProps = section.children[1].props;
+    expect(treeProps.renderContent).toBeDefined();
+
+    const h_mock = (tag: string, props: any, children: any) => ({ tag, props, children });
+    const renderedNode = treeProps.renderContent(h_mock, { node: { label: 'VIP' } });
+    expect(renderedNode.tag).toBe('span');
+    expect(renderedNode.children[0].props.class).toBe('fa fa-users');
+    expect(renderedNode.children[1].children).toBe('VIP');
+
+    treeProps.onCheck(null, { checkedKeys: ['a', 'b'] });
+    expect(emitMock).toHaveBeenCalledWith('filterChange', [['category_id', 'in', ['a', 'b']]]);
+  });
+
+  test('extractSearchDefaults activates filters, group bys and search fields from search_default_* context keys', () => {
+    const arch = {
+      tag: 'search',
+      attrs: {},
+      children: [
+        { tag: 'field', attrs: { name: 'name' } },
+        { tag: 'filter', attrs: { name: 'app', domain: "[('application', '=', True)]" } },
+        { tag: 'filter', attrs: { name: 'group_country', context: "{'group_by': 'country_id'}" } },
+        { tag: 'filter', attrs: { name: 'disabled', domain: "[('active', '=', True)]" } }
+      ]
+    };
+    const defaults = extractSearchDefaults(arch, {
+      search_default_app: 1,
+      search_default_group_country: 1,
+      search_default_disabled: 0,
+      search_default_name: 'sale'
+    }, {});
+    expect(defaults.activeFilters).toEqual(['app']);
+    expect(defaults.activeGroupBys).toEqual(['group_country']);
+    expect(defaults.fieldValues).toEqual({ name: 'sale' });
+    expect(defaults.state.domain).toEqual([['name', 'like', 'sale'], ['application', '=', true]]);
+    expect(defaults.state.groupBy).toEqual(['country_id']);
+  });
+
+  test('date filters build Odoo range domains from period ids', () => {
+    const node = { tag: 'filter', attrs: { name: 'filter_date', string: 'Date', date: 'create_date', default_period: 'this_month' } };
+    const reference = new Date(2026, 11, 19);
+
+    expect(getDateFilterPeriodRange('month-1', reference)).toEqual({
+      start: new Date(2026, 10, 1),
+      end: new Date(2026, 10, 30),
+      label: 'November 2026'
+    });
+    expect(buildDateFilterDomain(node, ['month-1'], { create_date: { type: 'date' } }, reference)).toEqual([
+      ['create_date', '>=', '2026-11-01'],
+      ['create_date', '<=', '2026-11-30']
+    ]);
+    expect(parseDateFilterToken('filter_date:month-1', [node])?.selections).toEqual(['month-1']);
+
+    const customNode = {
+      ...node,
+      children: [{ tag: 'filter', attrs: { name: 'last_year', string: 'Last Year', domain: '[]' } }]
+    };
+    expect(formatDateFilterSelection(['last_year'], customNode)).toBe('Last Year');
+  });
+
+  test('search_default_* and default_period select date-filter periods', () => {
+    const arch = {
+      tag: 'search',
+      attrs: {},
+      children: [
+        { tag: 'filter', attrs: { name: 'filter_date', date: 'create_date', default_period: 'this_month' } }
+      ]
+    };
+    const defaults = extractSearchDefaults(arch, { search_default_filter_date: 1 }, {});
+    expect(defaults.activeFilters).toEqual(['filter_date:this_month']);
+
+    const explicit = extractSearchDefaults(arch, { search_default_filter_date: 'month-1,first_quarter' }, {});
+    expect(explicit.activeFilters).toEqual(['filter_date:month-1,first_quarter']);
+    expect(explicit.state.domain.length).toBeGreaterThan(0);
+  });
+
+  test('date filter menu exposes period selection and relative navigation', () => {
+    const arch = {
+      tag: 'search',
+      attrs: {},
+      children: [
+        { tag: 'filter', attrs: { name: 'filter_date', string: 'Date', date: 'create_date', default_period: 'this_month' } }
+      ]
+    };
+    const emitMock = vi.fn();
+    const renderFn = (SearchView as any).setup({
+      arch,
+      fieldValues: {},
+      activeFilters: [],
+      activeGroupBys: [],
+      fields: { create_date: { type: 'date' } }
+    }, { emit: emitMock });
+
+    byClass(renderFn(), 'o_search_filters_btn')[0].props.onClick({ stopPropagation() {} });
+    const menu = renderFn();
+    const select = byClass(menu, 'o_search_date_period')[0];
+    expect(select).toBeTruthy();
+    expect(select.type).toBe(ElSelectV2);
+    const optionIds = select.props.options
+      .map((option: any) => option.value)
+      .filter(Boolean);
+    expect(optionIds).toContain('month-1');
+    expect(optionIds).toContain('this_month');
+    expect(optionIds).toContain('today');
+
+    select.props['onUpdate:modelValue']('month-1');
+    expect(emitMock).toHaveBeenCalledWith('update:activeFilters', ['filter_date:month-1']);
+
+    const relativeSetup = (SearchView as any).setup({
+      arch,
+      fieldValues: {},
+      activeFilters: ['filter_date:this_month'],
+      activeGroupBys: [],
+      fields: { create_date: { type: 'date' } }
+    }, { emit: emitMock });
+    byClass(relativeSetup(), 'o_search_filters_btn')[0].props.onClick({ stopPropagation() {} });
+    const next = byClass(relativeSetup(), 'o_search_date_next')[0];
+    expect(next).toBeTruthy();
+    next.props.onClick();
+    expect(emitMock).toHaveBeenCalledWith('update:activeFilters', ['filter_date:this_month@1']);
+  });
+
+  test('teleported select options are not treated as outside clicks', () => {
+    class FakeElement {
+      constructor(private readonly insidePopover: boolean) {}
+      closest(selector: string) {
+        return this.insidePopover && selector.includes('.el-popper') ? this : null;
+      }
+    }
+    vi.stubGlobal('Element', FakeElement);
+    try {
+      expect(isSelectPopoverTarget(new FakeElement(true))).toBe(true);
+      expect(isSelectPopoverTarget(new FakeElement(false))).toBe(false);
+      expect(isSelectPopoverTarget(null)).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

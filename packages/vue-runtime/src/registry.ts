@@ -1,24 +1,77 @@
-import { h } from 'vue';
+import { h, ref, computed, ComputedRef } from 'vue';
 import { OdooActivityBeacon } from './components/OdooActivityBeacon.js';
 
-export class Registry<T = any> {
-  private items = new Map<string, T>();
+export interface RegistryAddOptions {
+  /** Replace an existing entry. Defaults to true to match historical behaviour. */
+  force?: boolean;
+  /** Lower values are returned first by `getEntries()`. */
+  sequence?: number;
+}
 
-  add(name: string, item: T): this {
+export class Registry<T = any> {
+  // Kept as a plain Map so existing tooling/tests can inspect or clear it.
+  private items = new Map<string, T>();
+  private sequences = new Map<string, number>();
+  private order: string[] = [];
+  private version = ref(0);
+
+  add(name: string, item: T, options?: RegistryAddOptions): this {
+    if (options && options.force === false && this.items.has(name)) {
+      return this;
+    }
+    if (!this.items.has(name)) {
+      this.order.push(name);
+    }
     this.items.set(name, item);
+    const sequence = Number.isFinite(options?.sequence) ? Number(options?.sequence) : 50;
+    this.sequences.set(name, sequence);
+    this.version.value++;
     return this;
+  }
+
+  remove(name: string): boolean {
+    if (!this.items.has(name)) return false;
+    this.items.delete(name);
+    this.sequences.delete(name);
+    this.order = this.order.filter((key) => key !== name);
+    this.version.value++;
+    return true;
+  }
+
+  contains(name: string): boolean {
+    return this.items.has(name);
+  }
+
+  has(name: string): boolean {
+    return this.items.has(name);
   }
 
   get(name: string): T {
     const item = this.items.get(name);
-    if (!item) {
+    if (item === undefined) {
       throw new Error(`Registry item not found: ${name}`);
     }
     return item;
   }
 
-  has(name: string): boolean {
-    return this.items.has(name);
+  getEntries(): Array<[string, T]> {
+    return this.order
+      .map((key, index) => ({ key, index, sequence: this.sequences.get(key) ?? 50 }))
+      .sort((a, b) => a.sequence - b.sequence || a.index - b.index)
+      .filter(({ key }) => this.items.has(key))
+      .map(({ key }) => [key, this.items.get(key) as T] as [string, T]);
+  }
+
+  keys(): string[] {
+    return this.getEntries().map(([key]) => key);
+  }
+
+  /** Reactive lookup for use inside Vue render functions. */
+  use(key: string): ComputedRef<T | null> {
+    return computed(() => {
+      this.version.value;
+      return this.items.has(key) ? this.items.get(key) as T : null;
+    });
   }
 }
 
@@ -26,6 +79,10 @@ export const componentRegistry = new Registry<any>();
 export const viewRegistry = new Registry<any>();
 export const modelFieldRegistry = new Registry<string>();
 export const rendererRegistry = new Registry<any>();
+export const actionRegistry = new Registry<any>();
+export const viewWidgetRegistry = new Registry<any>();
+export const errorHandlerRegistry = new Registry<any>();
+export const formatterRegistry = new Registry<any>();
 
 // Declarative Collaboration Registry Pattern (No Monkey-Patching!)
 export type RowDecoratorFn = (record: any, hasActivityField: boolean) => { class?: string; style?: string };

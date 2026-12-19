@@ -254,4 +254,165 @@ describe('ListRenderer', () => {
     const activityTd = tds.find((td: any) => td && td.props && td.props.class && td.props.class.includes('o_list_activity_cell'));
     expect(activityTd).toBeDefined();
   });
+
+  test('should render server groups with collapsible header rows and toggle callback', () => {
+    const listInstance = ListRenderer as any;
+    const onToggleGroup = async () => {};
+    const groups = [
+      { key: 'country_id:0:false', field: 'country_id', label: 'None', count: 2, unfolded: true, records },
+      { key: 'country_id:1:1', field: 'country_id', label: 'Belgium', count: 1, unfolded: false, records: [records[0]] }
+    ];
+    const renderFn = listInstance.setup({ arch: listArch, records, groups, onToggleGroup }, { emit: () => {} });
+    const vnode = renderFn();
+    const table = vnode.children[0];
+    const bodyRows = table.children[1].children;
+    expect(bodyRows.length).toBe(4); // 2 group headers + 2 records of unfolded group
+    expect(bodyRows[0].props.class).toContain('o_group_header');
+    expect(bodyRows[0].children[0].children[0].children).toBe('▾');
+    expect(bodyRows[0].children[0].children[1].children).toBe('None');
+    expect(bodyRows[0].children[0].children[2].children).toBe('(2)');
+    expect(bodyRows[3].props.class).toContain('o_group_header');
+    expect(bodyRows[3].children[0].children[0].children).toBe('▸');
+    expect(bodyRows[3].children[0].children[1].children).toBe('Belgium');
+    // Clicking a group header invokes onToggleGroup with that group
+    let toggled: any = null;
+    const renderFn2 = listInstance.setup({ arch: listArch, records, groups, onToggleGroup: (g: any) => { toggled = g; } }, { emit: () => {} });
+    const vnode2 = renderFn2();
+    vnode2.children[0].children[1].children[0].props.onClick();
+    expect(toggled?.key).toBe('country_id:0:false');
+  });
+
+  test('should render server aggregate footers for groups and folded summaries', () => {
+    const aggregateArch = {
+      type: 'list',
+      children: [
+        { tag: 'field', attrs: { name: 'name', string: 'Product Name' } },
+        { tag: 'field', attrs: { name: 'price', string: 'Unit Price', sum: 'Total' } }
+      ]
+    };
+    const unfoldedGroups = [{
+      key: 'country_id:1:1',
+      field: 'country_id',
+      label: 'Belgium',
+      count: 2,
+      unfolded: true,
+      records,
+      aggregates: { __count: 2, 'price:sum': 40 }
+    }];
+    const renderFn = (ListRenderer as any).setup({
+      arch: aggregateArch,
+      records,
+      groups: unfoldedGroups,
+      fields: { price: { type: 'float', string: 'Unit Price' } }
+    }, { emit: () => {} });
+    const bodyRows = renderFn().children[0].children[1].children;
+    const footer = bodyRows[bodyRows.length - 1];
+    expect(footer.props.class).toContain('o_group_footer');
+    expect(footer.children[0].children).toBe('');
+    expect(footer.children[1].children).toBe('Total: 40');
+
+    const foldedRenderFn = (ListRenderer as any).setup({
+      arch: aggregateArch,
+      records,
+      groups: [{ ...unfoldedGroups[0], unfolded: false, records: [] }],
+      fields: { price: { type: 'float', string: 'Unit Price' } }
+    }, { emit: () => {} });
+    const foldedHeader = foldedRenderFn().children[0].children[1].children[0].children[0].children;
+    const summary = foldedHeader.find((node: any) => String(node.props?.class || '').includes('o_group_aggregate_summary'));
+    expect(summary?.children).toBe('Total: 40');
+  });
+
+  test('should render nested multi-level group headers and child records', () => {
+    const listInstance = ListRenderer as any;
+    const childGroups = [
+      { key: 'country_id:1:false', field: 'country_id', label: 'None', count: 2, unfolded: true, loaded: true, records, children: null },
+    ];
+    const nestedGroups = [
+      {
+        key: 'parent_id:0:false',
+        field: 'parent_id',
+        label: 'None',
+        count: 2,
+        unfolded: true,
+        loaded: false,
+        records: [],
+        children: childGroups,
+      },
+    ];
+    const toggled: string[] = [];
+    const renderFn = listInstance.setup({
+      arch: listArch,
+      records,
+      groups: nestedGroups,
+      onToggleGroup: (g: any) => { toggled.push(g.key); }
+    }, { emit: () => {} });
+    const vnode = renderFn();
+    const bodyRows = vnode.children[0].children[1].children;
+    // 1 root group header + 1 child group header + 2 records
+    expect(bodyRows.length).toBe(4);
+    expect(bodyRows[0].props.class).toContain('o_group_header');
+    expect(bodyRows[0].props['data-group-level']).toBe('0');
+    expect(bodyRows[0].children[0].children[1].children).toBe('None');
+    expect(bodyRows[1].props.class).toContain('o_group_header');
+    expect(bodyRows[1].props['data-group-level']).toBe('1');
+    expect(bodyRows[1].props['data-group-field']).toBe('country_id');
+    expect(bodyRows[1].children[0].children[0].children).toBe('▾');
+    toggled.length = 0;
+    bodyRows[1].props.onClick();
+    expect(toggled).toEqual(['country_id:1:false']);
+  });
+
+  test('should expose inline save and discard actions for the active editable row', async () => {
+    const listInstance = ListRenderer as any;
+    const editableArch = {
+      type: 'list',
+      attrs: { editable: 'bottom' },
+      children: [{ tag: 'field', attrs: { name: 'name', string: 'Name' } }]
+    };
+    const editableRecords = [new RecordProxy('x.model', { id: 10, name: 'Alpha' })];
+    const saved: any[] = [];
+    const discarded: any[] = [];
+    const renderFn = listInstance.setup({
+      arch: editableArch,
+      records: editableRecords,
+      onSaveRow: async (rec: any) => { saved.push(rec); },
+      onDiscardRow: (rec: any) => { discarded.push(rec); }
+    }, { emit: () => {} });
+
+    let vnode = renderFn();
+    let tbody = vnode.children[0].children[1];
+    // Inactive rows do not show row action buttons.
+    expect(tbody.children[0].children.some((td: any) => String(td?.props?.class || '').includes('o_list_row_actions'))).toBe(false);
+
+    // Activate the row.
+    tbody.children[0].props.onClick();
+    vnode = renderFn();
+    tbody = vnode.children[0].children[1];
+    const actionsTd = tbody.children[0].children.find((td: any) => String(td?.props?.class || '').includes('o_list_row_actions'));
+    expect(actionsTd).toBeTruthy();
+    const saveBtn = actionsTd.children.find((el: any) => String(el?.props?.class || '').includes('o_list_row_save'));
+    const discardBtn = actionsTd.children.find((el: any) => String(el?.props?.class || '').includes('o_list_row_discard'));
+    expect(saveBtn).toBeTruthy();
+    expect(discardBtn).toBeTruthy();
+
+    saveBtn.props.onClick({ stopPropagation: () => {} });
+    await Promise.resolve();
+    expect(saved.length).toBe(1);
+    expect(saved[0].id).toBe(10);
+    // After save completes the row exits edit mode.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    vnode = renderFn();
+    expect(vnode.children[0].children[1].children[0].children.some((td: any) => String(td?.props?.class || '').includes('o_list_row_actions'))).toBe(false);
+
+    // Activate again and discard.
+    vnode.children[0].children[1].children[0].props.onClick();
+    vnode = renderFn();
+    const actionsTd2 = vnode.children[0].children[1].children[0].children.find((td: any) => String(td?.props?.class || '').includes('o_list_row_actions'));
+    const discardBtn2 = actionsTd2.children.find((el: any) => String(el?.props?.class || '').includes('o_list_row_discard'));
+    editableRecords[0].set('name', 'Beta');
+    discardBtn2.props.onClick({ stopPropagation: () => {} });
+    await Promise.resolve();
+    expect(discarded.length).toBe(1);
+    expect(discarded[0].id).toBe(10);
+  });
 });

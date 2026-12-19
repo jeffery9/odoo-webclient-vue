@@ -27,6 +27,46 @@ export const WIDGET_COMPATIBILITY_MAP: Record<string, WidgetContract> = {
   'email': { fields: ['char', 'text'], views: ['form', 'list', 'kanban'] },
   'phone': { fields: ['char', 'text'], views: ['form', 'list', 'kanban'] },
   'handle': { fields: ['integer'], views: ['list'] },
+  'selection': { fields: ['selection', 'many2one'], views: ['form', 'list', 'kanban'] },
+  'filterable_selection': { fields: ['selection'], views: ['form', 'list'] },
+  'many2many_tags_avatar': { fields: ['many2many', 'one2many'], views: ['form', 'list', 'kanban'] },
+  'color': { fields: ['char', 'text'], views: ['form', 'list'] },
+  'badges_selection': { fields: ['selection'], views: ['form', 'list'] },
+  'badges_many2one': { fields: ['many2one'], views: ['form', 'list'] },
+  'iframe_wrapper': { fields: ['text', 'html'], views: ['form'] },
+  'boolean_toggle': { fields: ['boolean'], views: ['form', 'list'] },
+  'radio': { fields: ['selection'], views: ['form', 'list'] },
+  'password': { fields: ['char'], views: ['form'] },
+  'code': { fields: ['char', 'text'], views: ['form', 'list'] },
+  'code_ir_ui_view': { fields: ['char', 'text'], views: ['form'] },
+  'color_picker': { fields: ['integer'], views: ['form', 'list', 'kanban'] },
+  'label_selection': { fields: ['selection'], views: ['form', 'list', 'kanban'] },
+  'CopyClipboardButton': { fields: ['char', 'text'], views: ['form', 'list'] },
+  'CopyClipboardField': { fields: ['char', 'text'], views: ['form', 'list'] },
+  'CopyClipboardChar': { fields: ['char', 'text'], views: ['form', 'list'] },
+  'CopyClipboardURL': { fields: ['char', 'text'], views: ['form', 'list'] },
+  'additional_identifiers_button': { fields: ['json', 'char', 'text'], views: ['form', 'list'] },
+  'additional_identifiers_list': { fields: ['json', 'char', 'text'], views: ['form', 'list'] },
+  'contact_statistics': { fields: ['json', 'char', 'text'], views: ['form', 'list', 'kanban'] },
+  'reference': { fields: ['char', 'many2one_reference'], views: ['form', 'list'] },
+  'many2one_reference_integer': { fields: ['many2one_reference', 'integer'], views: ['form', 'list'] },
+  'res_user_group_ids': { fields: ['many2many', 'one2many'], views: ['form'] },
+  'many2one_avatar_user': { fields: ['many2one'], views: ['form', 'list', 'kanban'] },
+  'many2one_avatar_employee': { fields: ['many2one'], views: ['form', 'list', 'kanban'] },
+  'many2one_avatar': { fields: ['many2one'], views: ['form', 'list', 'kanban'] },
+  'res_partner_many2one': { fields: ['many2one'], views: ['form', 'list', 'kanban'] },
+  'many2many_avatar_user': { fields: ['many2many', 'one2many'], views: ['form', 'list', 'kanban'] },
+  'float_time': { fields: ['float'], views: ['form', 'list', 'kanban'] },
+  'relative_date': { fields: ['date', 'datetime'], views: ['form', 'list', 'kanban'] },
+  'boolean_favorite': { fields: ['boolean'], views: ['form', 'list', 'kanban'] },
+  'many2many_checkboxes': { fields: ['many2many', 'one2many'], views: ['form', 'list'] },
+  'timezone_mismatch': { fields: ['selection', 'char'], views: ['form', 'list'] },
+  'upgrade_boolean': { fields: ['boolean'], views: ['form', 'list'] },
+  'tour_start_widget': { fields: ['char'], views: ['form', 'list'] },
+  'profiling_qweb_view': { fields: ['text', 'char'], views: ['form'] },
+  'properties': { fields: ['properties'], views: ['form', 'list', 'kanban'] },
+  'property_selection': { fields: ['char'], views: ['form'] },
+  'field_selector': { fields: ['char'], views: ['form'] },
 };
 
 export function getFieldType(fieldName: string, record: any): string {
@@ -47,31 +87,53 @@ export function getFieldType(fieldName: string, record: any): string {
   return 'char';
 }
 
-export function resolveFieldWidget(fieldName: string, record: any, nodeAttrs: any, viewType: string = 'form'): string {
-  const fieldType = getFieldType(fieldName, record);
-
-  if (nodeAttrs?.widget) {
-    const widget = nodeAttrs.widget;
-    const contract = WIDGET_COMPATIBILITY_MAP[widget];
-    if (contract) {
-      const isFieldCompatible = contract.fields.includes(fieldType);
-      const isViewCompatible = contract.views.includes(viewType);
-      
-      if (!isFieldCompatible || !isViewCompatible) {
-        console.warn(
-          `[Odoo Compatibility Warning] Widget "${widget}" is incompatible with field "${fieldName}" (type "${fieldType}") in view "${viewType}". Falling back to default widget "${fieldType}".`
-        );
-        return fieldType;
-      }
+/** Resolve the visible widget using Odoo's registry lookup order:
+ *  js_class scope, then view scope, then unscoped. An explicit widget that is
+ *  found is final; unsupported types only produce a warning. */
+export function resolveFieldWidget(
+  fieldName: string,
+  record: any,
+  nodeAttrs: any,
+  viewType: string = 'form',
+  jsClass: string = '',
+  fieldTypeOverride?: string
+): string {
+  const fieldType = fieldTypeOverride || getFieldType(fieldName, record);
+  const attrs = nodeAttrs || {};
+  const explicitWidget = attrs.widget || attrs.type;
+  const prefixes = [jsClass.trim(), viewType.trim(), ''];
+  const findInRegistry = (key: string): string | null => {
+    for (const prefix of prefixes) {
+      const candidate = prefix ? `${prefix}.${key}` : key;
+      if (componentRegistry.has(candidate)) return candidate;
     }
-    return widget;
+    return null;
+  };
+
+  if (explicitWidget) {
+    const registered = findInRegistry(String(explicitWidget));
+    if (registered) {
+      const descriptor = componentRegistry.get(registered) as any;
+      const supportedTypes = Array.isArray(descriptor?.supportedTypes) ? descriptor.supportedTypes : null;
+      const contract = WIDGET_COMPATIBILITY_MAP[String(explicitWidget)];
+      const isUnsupported = supportedTypes
+        ? !supportedTypes.includes(fieldType)
+        : Boolean(contract && !contract.fields.includes(fieldType));
+      if (isUnsupported) {
+        console.warn(
+          `[Odoo Compatibility Warning] The widget: ${explicitWidget} doesn't support the type: ${fieldType}.`
+        );
+      }
+      return registered;
+    }
+    console.warn(
+      `[Odoo Compatibility Warning] Missing widget: ${explicitWidget}. Falling back to field type "${fieldType}".`
+    );
   }
 
-  if (nodeAttrs?.type) {
-    return nodeAttrs.type;
-  }
-
-  return fieldType;
+  const byFieldType = findInRegistry(fieldType);
+  if (byFieldType) return byFieldType;
+  return componentRegistry.has('char') ? 'char' : fieldType;
 }
 
 export * from './FormRenderer.js';

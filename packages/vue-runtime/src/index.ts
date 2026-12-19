@@ -1,10 +1,14 @@
 // Odoo Vue Runtime Entry Point
 export * from './di.js';
 export * from './registry.js';
+export * from './shell.js';
+export * from './eventBus.js';
+export * from './components/ActionDialog.js';
 export * from './composables/useOdooField.js';
 export * from './composables/useOdooRelationField.js';
 export * from './widgets/index.js';
 export * from './renderers/index.js';
+export * from './qweb/engine.js';
 export * from './components/OdooDialog.js';
 export * from './components/OdooCard.js';
 export * from './components/OdooDomainEditor.js';

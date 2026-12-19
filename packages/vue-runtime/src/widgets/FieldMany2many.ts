@@ -32,7 +32,7 @@ export const FieldMany2many = defineComponent({
       }
 
       if (activeArch) {
-        return h(ListRenderer, { arch: activeArch, records: childRecords });
+        return h(ListRenderer, { arch: activeArch, records: childRecords, model: props.relation || childRecords[0]?.modelName || '' });
       }
 
       if (cardNode) {

@@ -1,19 +1,55 @@
-import { defineComponent, h, inject } from 'vue';
+import { defineComponent, h, inject, getCurrentInstance } from 'vue';
 import { componentRegistry } from '../registry.js';
 import { ACTION_MANAGER_KEY } from '../di.js';
+import {
+  collectFieldNames,
+  createFormattedRecord,
+  createRecordEnv,
+  renderQWebTemplate,
+  QWebRenderContext
+} from '../qweb/engine.js';
 
 export const OdooCard = defineComponent({
   name: 'OdooCard',
   props: {
     arch: { type: Object, required: true },
     record: { type: Object, required: true },
-    draggable: { type: Boolean, default: false }
+    draggable: { type: Boolean, default: false },
+    fields: { type: Object, default: () => ({}) },
+    templates: { type: Object, default: null },
+    cardTemplate: { type: Object, default: null },
+    actionManager: { type: Object, default: null }
   },
   emits: ['click', 'dragstart'],
   setup(props, { emit }) {
-    const actionManager = inject(ACTION_MANAGER_KEY, null) as any;
+    const injectedActionManager = getCurrentInstance() ? (inject(ACTION_MANAGER_KEY, null) as any) : null;
 
     return () => {
+      if (props.cardTemplate) {
+        const fieldsMeta = props.fields || {};
+        const fieldNames = collectFieldNames(props.cardTemplate);
+        const formatted = createFormattedRecord(props.record, fieldNames, fieldsMeta);
+        const env = createRecordEnv(props.record, formatted, fieldsMeta);
+        const ctx: QWebRenderContext = {
+          templates: props.templates || {},
+          fields: fieldsMeta,
+          record: props.record,
+          model: props.record?.modelName || '',
+          actionManager: props.actionManager || injectedActionManager,
+          viewType: 'card'
+        };
+        const content = renderQWebTemplate(props.cardTemplate, env, ctx);
+        const cardClass = props.cardTemplate.attrs?.class || '';
+        return h('div', {
+          class: ['o_subview_card o_card_record o_kanban_record o_hover_lift', cardClass].filter(Boolean).join(' '),
+          draggable: props.draggable,
+          onDragstart: (e: DragEvent) => emit('dragstart', e),
+          onClick: () => {
+            emit('click', props.record);
+          }
+        }, content);
+      }
+
       const cardFields = (props.arch?.children || []).filter((c: any) => c.tag === 'field');
       const fieldsVNodes = cardFields.map((f: any) => {
         const fieldName = f.attrs.name;
@@ -45,16 +81,6 @@ export const OdooCard = defineComponent({
         onDragstart: (e: DragEvent) => emit('dragstart', e),
         onClick: () => {
           emit('click', props.record);
-          if (actionManager) {
-            actionManager.doAction({
-              name: 'Edit Relation Card',
-              res_model: 'sub.model',
-              type: 'ir.actions.act_window',
-              views: [[false, 'form']],
-              target: 'new',
-              res_id: props.record.id
-            });
-          }
         }
       }, [
         h('strong', { class: 'o_kanban_record_title text-sm text-slate-700 font-semibold truncate hover:text-[#714B67] transition-colors' }, String(titleVal || 'No Title')),

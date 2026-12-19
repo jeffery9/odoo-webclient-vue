@@ -1,6 +1,7 @@
 import { describe, test, expect } from 'vitest';
 import { h, defineComponent } from 'vue';
 import { OdooDialog, OdooDialogOutlet, dialogService, activeDialogs, showWarningDialog, OdooWarningContent } from '../../src/components/OdooDialog.js';
+import { ActionDialog } from '../../src/components/ActionDialog.js';
 
 const DummyChild = defineComponent({
   name: 'DummyChild',
@@ -13,6 +14,34 @@ const DummyChild = defineComponent({
 });
 
 describe('Odoo Dialog / Modal Manager Suite', () => {
+  test('should render ActionDialog loading state and hide dialog footer when requested', () => {
+    dialogService.clearAll();
+    const renderFn = (ActionDialog as any).setup({
+      action: { type: 'ir.actions.act_window', res_model: 'res.partner', target: 'new' },
+      client: null,
+      context: {},
+      dialogId: 'dlg_1',
+    }, {});
+    const vnode = renderFn();
+    expect(vnode.props.class).toBe('o_action_dialog_loading');
+
+    const config = {
+      id: 'dlg_2',
+      title: 'Wizard',
+      component: ActionDialog,
+      props: {
+        action: { type: 'ir.actions.act_window', res_model: 'res.partner', target: 'new' },
+        client: null,
+        dialogId: 'dlg_2',
+      },
+      hideFooter: true,
+    };
+    const dialogVnode = (OdooDialog as any).setup({ config }, {})();
+    const container = dialogVnode.children[0];
+    // header + body only, no footer
+    expect(container.children.filter(Boolean).length).toBe(2);
+  });
+
   test('should open, track and close stacked modals via dialogService', () => {
     // 1. Initial State
     dialogService.clearAll();

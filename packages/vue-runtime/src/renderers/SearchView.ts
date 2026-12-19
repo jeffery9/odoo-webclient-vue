@@ -1,20 +1,11 @@
-import { h, defineComponent, ref, computed, watch, onMounted, getCurrentInstance } from 'vue';
+import { h, defineComponent, ref, computed, watch, onMounted, onBeforeUnmount, getCurrentInstance } from 'vue';
 import { Expression } from '@odoo/sdk';
-import {
-  ElInput,
-  ElSelect,
-  ElOption,
-  ElCheckbox,
-  ElCheckboxGroup,
-  ElCheckboxButton,
-  ElDatePicker,
-  ElRadioGroup,
-  ElRadioButton,
-  ElTag,
-  ElTree,
-  ElTabs,
-  ElTabPane
-} from 'element-plus';
+import { ElSelectV2, ElTree } from 'element-plus';
+
+export const isSelectPopoverTarget = (target: EventTarget | null): boolean =>
+  typeof Element !== 'undefined'
+  && target instanceof Element
+  && Boolean(target.closest('.el-popper, .el-select-dropdown, .el-select-v2__popper, [role="listbox"]'));
 
 const FIELD_RELATIONS: Record<string, string> = {
   category_id: 'res.partner.category',
@@ -22,7 +13,7 @@ const FIELD_RELATIONS: Record<string, string> = {
   company_id: 'res.company'
 };
 
-// Date range calculators
+// Date range calculators (kept as public utilities)
 const formatDate = (d: Date): string => {
   const y = d.getFullYear();
   const m = String(d.getMonth() + 1).padStart(2, '0');
@@ -73,7 +64,7 @@ export const getComparisonRange = (startStr: string, endStr: string, mode: strin
   } else if (mode === 'mom') {
     const diffTime = Math.abs(end.getTime() - start.getTime());
     const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24)) + 1;
-    
+
     const startMoM = new Date(start.getTime());
     startMoM.setDate(startMoM.getDate() - diffDays);
     const endMoM = new Date(end.getTime());
@@ -83,7 +74,405 @@ export const getComparisonRange = (startStr: string, endStr: string, mode: strin
   return [startStr, endStr];
 };
 
-// Reusable Multi-Criteria SearchView Component
+const MONTH_NAMES = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December'
+];
+const QUARTER_PERIODS: Record<string, number> = {
+  first_quarter: 1,
+  second_quarter: 2,
+  third_quarter: 3,
+  fourth_quarter: 4
+};
+const RELATIVE_PERIODS: Record<string, string> = {
+  today: 'Today',
+  this_week: 'This Week',
+  this_month: 'This Month',
+  this_quarter: 'This Quarter',
+  this_year: 'This Year'
+};
+
+const formattedDateBound = (date: Date, fieldType: string, end: boolean): string => {
+  const day = formatDate(date);
+  if (fieldType !== 'datetime') return day;
+  return end ? `${day} 23:59:59` : `${day} 00:00:00`;
+};
+
+export const getDateFilterPeriodRange = (
+  id: string,
+  referenceDate: Date = new Date()
+): { start: Date; end: Date; label: string } | null => {
+  const year = referenceDate.getFullYear();
+  const month = referenceDate.getMonth();
+  const makeMonthRange = (offset: number) => {
+    const date = new Date(year, month + offset, 1);
+    return {
+      start: date,
+      end: new Date(date.getFullYear(), date.getMonth() + 1, 0),
+      label: `${MONTH_NAMES[date.getMonth()]} ${date.getFullYear()}`
+    };
+  };
+
+  const monthMatch = /^month([+-]\d+)?$/.exec(id);
+  if (monthMatch) return makeMonthRange(Number(monthMatch[1] || 0));
+
+  const yearMatch = /^year([+-]\d+)?$/.exec(id);
+  if (yearMatch) {
+    const targetYear = year + Number(yearMatch[1] || 0);
+    return {
+      start: new Date(targetYear, 0, 1),
+      end: new Date(targetYear, 11, 31),
+      label: String(targetYear)
+    };
+  }
+
+  if (QUARTER_PERIODS[id]) {
+    const firstMonth = (QUARTER_PERIODS[id] - 1) * 3;
+    return {
+      start: new Date(year, firstMonth, 1),
+      end: new Date(year, firstMonth + 3, 0),
+      label: `Q${QUARTER_PERIODS[id]} ${year}`
+    };
+  }
+
+  const relativeMatch = /^(today|this_week|this_month|this_quarter|this_year)(?:@(-?\d+))?$/.exec(id);
+  if (relativeMatch) {
+    const option = relativeMatch[1];
+    const offset = Number(relativeMatch[2] || 0);
+    if (option === 'today') {
+      const date = new Date(year, month, referenceDate.getDate() + offset);
+      return { start: date, end: date, label: offset ? `Today ${offset > 0 ? '+' : ''}${offset}` : 'Today' };
+    }
+    if (option === 'this_week') {
+      const current = new Date(year, month, referenceDate.getDate());
+      const weekday = (current.getDay() + 6) % 7;
+      const start = new Date(year, month, current.getDate() - weekday + offset * 7);
+      return {
+        start,
+        end: new Date(start.getFullYear(), start.getMonth(), start.getDate() + 6),
+        label: offset ? `This Week ${offset > 0 ? '+' : ''}${offset}` : 'This Week'
+      };
+    }
+    if (option === 'this_month') {
+      const range = makeMonthRange(offset);
+      return { ...range, label: offset ? `This Month ${offset > 0 ? '+' : ''}${offset}` : 'This Month' };
+    }
+    if (option === 'this_quarter') {
+      const currentQuarter = Math.floor(month / 3) + 1;
+      const shifted = currentQuarter - 1 + offset;
+      const targetYear = year + Math.floor(shifted / 4);
+      const quarter = ((shifted % 4) + 4) % 4 + 1;
+      const firstMonth = (quarter - 1) * 3;
+      return {
+        start: new Date(targetYear, firstMonth, 1),
+        end: new Date(targetYear, firstMonth + 3, 0),
+        label: offset ? `This Quarter ${offset > 0 ? '+' : ''}${offset}` : 'This Quarter'
+      };
+    }
+    const targetYear = year + offset;
+    return {
+      start: new Date(targetYear, 0, 1),
+      end: new Date(targetYear, 11, 31),
+      label: offset ? `This Year ${offset > 0 ? '+' : ''}${offset}` : 'This Year'
+    };
+  }
+
+  return null;
+};
+
+export const extractSearchFilters = (node: any): any[] => {
+  const results: any[] = [];
+  const walk = (parent: any) => {
+    if (!parent || !Array.isArray(parent.children)) return;
+    for (const child of parent.children) {
+      if (!child) continue;
+      if (child.tag === 'searchpanel') continue;
+      if (child.tag === 'filter') {
+        results.push(child);
+        // Children of a date filter are custom period options, not separate filters.
+        if (!child.attrs?.date) walk(child);
+      } else {
+        walk(child);
+      }
+    }
+  };
+  walk(node);
+  return results;
+};
+
+export const getDateFilterCustomOptions = (node: any): any[] => {
+  if (!node || !Array.isArray(node.children)) return [];
+  return node.children.filter((child: any) => child && child.tag === 'filter');
+};
+
+export const getDateFilterDefaultSelections = (node: any): string[] => {
+  const raw = String(node?.attrs?.default_period || 'month');
+  const selections = raw.split(',').map((part) => part.trim()).filter(Boolean);
+  return selections.length > 0 ? selections : ['month'];
+};
+
+export const encodeDateFilterSelection = (name: string, selections: string[]): string =>
+  `${name}:${selections.join(',')}`;
+
+export const parseDateFilterToken = (
+  token: any,
+  dateFilters: any[]
+): { node: any; selections: string[] } | null => {
+  if (typeof token !== 'string') return null;
+  const separator = token.indexOf(':');
+  if (separator < 0) {
+    const exact = dateFilters.find((f: any) => f.attrs?.name === token);
+    return exact ? { node: exact, selections: getDateFilterDefaultSelections(exact) } : null;
+  }
+  const name = token.slice(0, separator);
+  const node = dateFilters.find((f: any) => f.attrs?.name === name);
+  if (!node) return null;
+  const selections = token.slice(separator + 1).split(',').filter(Boolean);
+  return { node, selections: selections.length > 0 ? selections : getDateFilterDefaultSelections(node) };
+};
+
+export const getDateFilterPeriodOptions = (node: any): Array<{ id: string; label: string }> => {
+  const options: Array<{ id: string; label: string }> = [];
+  for (const offset of [-2, -1, 0]) {
+    const range = getDateFilterPeriodRange(offset === 0 ? 'month' : `month${offset > 0 ? '+' : ''}${offset}`);
+    if (range) options.push({ id: offset === 0 ? 'month' : `month${offset}`, label: range.label });
+  }
+  for (const [id, quarter] of Object.entries(QUARTER_PERIODS)) {
+    options.push({ id, label: `Q${quarter} ${new Date().getFullYear()}` });
+  }
+  for (const offset of [-2, -1, 0]) {
+    const id = offset === 0 ? 'year' : `year${offset}`;
+    const range = getDateFilterPeriodRange(id);
+    if (range) options.push({ id, label: range.label });
+  }
+  for (const [id, label] of Object.entries(RELATIVE_PERIODS)) {
+    options.push({ id, label });
+  }
+  getDateFilterCustomOptions(node).forEach((custom, index) => {
+    const id = custom.attrs?.name || `custom_${index}`;
+    options.push({ id, label: custom.attrs?.string || id });
+  });
+  return options;
+};
+
+export const buildDateFilterDomain = (
+  node: any,
+  selections: string[],
+  fields: Record<string, any> = {},
+  referenceDate: Date = new Date()
+): any[] => {
+  const fieldName = String(node?.attrs?.date || '');
+  if (!fieldName) return [];
+  const fieldType = String(fields[fieldName]?.type || 'date');
+  const customOptions = getDateFilterCustomOptions(node);
+  const ranges: any[][] = [];
+
+  for (const selection of selections || []) {
+    const custom = customOptions.find((option: any) => (option.attrs?.name || `custom_${customOptions.indexOf(option)}`) === selection);
+    if (custom?.attrs?.domain) {
+      try {
+        const evaluated = Expression.evaluate(Expression.parse(String(custom.attrs.domain)), {});
+        if (Array.isArray(evaluated)) {
+          ranges.push(evaluated);
+          continue;
+        }
+      } catch (e) {
+        // Fall through to the generated range below.
+      }
+    }
+    const range = getDateFilterPeriodRange(selection, referenceDate);
+    if (!range) continue;
+    ranges.push([
+      [fieldName, '>=', formattedDateBound(range.start, fieldType, false)],
+      [fieldName, '<=', formattedDateBound(range.end, fieldType, true)]
+    ]);
+  }
+
+  const merged: any[] = [];
+  for (let index = 0; index < ranges.length - 1; index++) {
+    merged.push('|');
+    merged.push(...ranges[index]);
+  }
+  if (ranges.length > 0) merged.push(...ranges[ranges.length - 1]);
+
+  if (node?.attrs?.domain) {
+    try {
+      const baseDomain = Expression.evaluate(Expression.parse(String(node.attrs.domain)), {});
+      if (Array.isArray(baseDomain)) merged.push(...baseDomain);
+    } catch (e) {
+      // Ignore invalid base domains, matching the existing filter behaviour.
+    }
+  }
+  return merged;
+};
+
+export const formatDateFilterSelection = (selections: string[], node?: any): string => {
+  const customOptions = getDateFilterCustomOptions(node);
+  return (selections || []).map((selection) => {
+    const range = getDateFilterPeriodRange(selection);
+    if (range) return range.label;
+    const custom = customOptions.find((option: any, index: number) =>
+      (option.attrs?.name || `custom_${index}`) === selection
+    );
+    return custom?.attrs?.string || selection;
+  }).join('/');
+};
+
+export const extractSearchNodesByTag = (node: any, tag: string): any[] => {
+  if (!node) return [];
+  const results: any[] = [];
+  if (node.tag === tag) {
+    results.push(node);
+  }
+  if (node.tag !== 'searchpanel' && node.children && Array.isArray(node.children)) {
+    node.children.forEach((child: any) => {
+      results.push(...extractSearchNodesByTag(child, tag));
+    });
+  }
+  return results;
+};
+
+export const isTruthyArchAttr = (value: any): boolean => {
+  if (value === undefined || value === null || value === false) return false;
+  const text = String(value).trim();
+  return ['true', '1', '1.0'].includes(text.toLowerCase());
+};
+
+export const parseGroupByField = (contextStr: string): string => {
+  if (!contextStr) return '';
+  const match = /'group_by':\s*'([^']+)'/.exec(contextStr) || /"group_by":\s*"([^"]+)"/.exec(contextStr);
+  return match ? match[1] : '';
+};
+
+export interface SearchDomainState {
+  domain: any[];
+  groupBy: string[];
+}
+
+export const buildSearchDomain = (
+  arch: any,
+  fieldValues: Record<string, any>,
+  activeFilters: string[],
+  activeGroupBys: string[],
+  fields: Record<string, any> = {}
+): SearchDomainState => {
+  const domains: any[] = [];
+  const groupByFields: string[] = [];
+  const getFieldMeta = (name: string): Record<string, any> => (fields || {})[name] || {};
+
+  const searchFields = arch && arch.tag === 'search'
+    ? extractSearchNodesByTag(arch, 'field').filter((f: any) => !isTruthyArchAttr(f.attrs?.invisible))
+    : [];
+  const allFilters = arch && arch.tag === 'search' ? extractSearchFilters(arch) : [];
+  const dateFilters = allFilters.filter((c: any) => Boolean(c.attrs?.date));
+  const odooFilters = allFilters.filter((c: any) => !String(c.attrs?.context || '').includes('group_by') && !c.attrs?.date);
+  const odooGroupBys = allFilters.filter((c: any) => String(c.attrs?.context || '').includes('group_by'));
+
+  for (const f of searchFields) {
+    const name = f.attrs?.name;
+    if (!name) continue;
+    const val = fieldValues?.[name];
+    if (val === undefined || val === null || val === '') continue;
+
+    const filterDomain = f.attrs?.filter_domain;
+    if (filterDomain) {
+      try {
+        const evaluated = Expression.evaluate(Expression.parse(String(filterDomain)), { self: val });
+        if (Array.isArray(evaluated)) {
+          domains.push(...evaluated);
+          continue;
+        }
+      } catch (e) {
+        // Fall through to the default term below
+      }
+    }
+    const meta = getFieldMeta(name);
+    const relationModel = meta.relation || FIELD_RELATIONS[name] || '';
+    const operator = f.attrs?.operator || ((relationModel || typeof val === 'number') ? '=' : 'like');
+    domains.push([name, operator, val]);
+  }
+
+  for (const filterName of activeFilters || []) {
+    const dateSelection = parseDateFilterToken(filterName, dateFilters);
+    if (dateSelection) {
+      domains.push(...buildDateFilterDomain(dateSelection.node, dateSelection.selections, fields));
+      continue;
+    }
+    const filterNode = odooFilters.find((f: any) => f.attrs?.name === filterName);
+    if (filterNode && filterNode.attrs?.domain) {
+      try {
+        const parsedDomain = Expression.evaluate(Expression.parse(String(filterNode.attrs.domain)), {});
+        if (Array.isArray(parsedDomain) && parsedDomain.length > 0) {
+          domains.push(...parsedDomain);
+        }
+      } catch (e) {
+        try {
+          const parsedDomain = JSON.parse(String(filterNode.attrs.domain).replace(/'/g, '"'));
+          if (Array.isArray(parsedDomain) && parsedDomain.length > 0) domains.push(...parsedDomain);
+        } catch (e2) {
+          // Ignore invalid domains
+        }
+      }
+    }
+  }
+
+  for (const filterName of activeGroupBys || []) {
+    const filterNode = odooGroupBys.find((f: any) => f.attrs?.name === filterName);
+    if (filterNode && filterNode.attrs?.context) {
+      const field = parseGroupByField(filterNode.attrs.context);
+      if (field) {
+        groupByFields.push(field);
+      }
+    }
+  }
+
+  return { domain: domains, groupBy: groupByFields };
+};
+
+export const extractSearchDefaults = (
+  arch: any,
+  context: Record<string, any> = {},
+  fields: Record<string, any> = {}
+): { fieldValues: Record<string, any>; activeFilters: string[]; activeGroupBys: string[]; state: SearchDomainState } => {
+  const searchFields = arch && arch.tag === 'search' ? extractSearchNodesByTag(arch, 'field') : [];
+  const allFilters = arch && arch.tag === 'search' ? extractSearchFilters(arch) : [];
+  const dateFilters = allFilters.filter((f: any) => Boolean(f.attrs?.date));
+  const fieldValues: Record<string, any> = {};
+  const activeFilters: string[] = [];
+  const activeGroupBys: string[] = [];
+
+  for (const [key, rawValue] of Object.entries(context || {})) {
+    if (!key.startsWith('search_default_')) continue;
+    const name = key.slice('search_default_'.length);
+    const value = rawValue as any;
+    if (value === false || value === null || value === undefined || value === 0 || value === '0') continue;
+    const filterNode = allFilters.find((f: any) => f.attrs?.name === name);
+    if (filterNode) {
+      if (dateFilters.includes(filterNode)) {
+        const valueText = String(value).trim();
+        const selections = valueText && !/^(true|1)$/i.test(valueText)
+          ? valueText.split(',').map((part) => part.trim()).filter(Boolean)
+          : getDateFilterDefaultSelections(filterNode);
+        const token = encodeDateFilterSelection(name, selections);
+        if (!activeFilters.includes(token)) activeFilters.push(token);
+      } else if (String(filterNode.attrs?.context || '').includes('group_by')) {
+        if (!activeGroupBys.includes(name)) activeGroupBys.push(name);
+      } else if (!activeFilters.includes(name)) {
+        activeFilters.push(name);
+      }
+      continue;
+    }
+    const fieldNode = searchFields.find((f: any) => f.attrs?.name === name);
+    if (fieldNode) {
+      fieldValues[name] = value;
+    }
+  }
+
+  const state = buildSearchDomain(arch, fieldValues, activeFilters, activeGroupBys, fields);
+  return { fieldValues, activeFilters, activeGroupBys, state };
+};
+
+// Reusable Odoo-style SearchView Control Panel (search bar + facets + Filters/Group By menus)
 export const SearchView = defineComponent({
   name: 'SearchView',
   props: {
@@ -92,89 +481,27 @@ export const SearchView = defineComponent({
     activeFilters: { type: Array, required: true },
     activeGroupBys: { type: Array, required: true },
     activeClient: { type: Object, required: false },
-    activeContext: { type: Object, required: false }
+    activeContext: { type: Object, required: false },
+    fields: { type: Object, default: () => ({}) }
   },
   emits: ['update:fieldValues', 'update:activeFilters', 'update:activeGroupBys', 'searchChange'],
   setup(props, { emit }) {
     const relationChoices = ref<Record<string, { id: number; name: string }[]>>({});
+    const searchText = ref('');
+    const activeFieldName = ref('');
+    const openMenu = ref<'filters' | 'groupby' | null>(null);
+    const showSuggestions = ref(false);
+    const rootRef = ref<HTMLElement | null>(null);
 
-    // Period Comparison State
-    const compareDateField = ref<string>('create_date');
-    const primaryPeriod = ref<string>('this_month');
-    const customRange = ref<[Date, Date] | null>(null);
-    const comparisonMode = ref<string>('none');
-    const showAdvancedPanel = ref(false);
-    const activeTab = ref('query_table');
-    const queryRows = ref<Record<string, { isActive: boolean; operator: string; value: any }>>({});
-
-    // Dynamic Custom Filters
-    const customFilters = ref<{ id: string; field: string; label: string; operator: string; val: any; domain: any[] }[]>([]);
-    const showCustomFilterForm = ref(false);
-    const newFilterField = ref('amount_total');
-    const newFilterOperator = ref('>');
-    const newFilterValue = ref('');
-
-    const customFieldLabels: Record<string, string> = {
-      amount_total: '总金额',
-      amount_untaxed: '不含税金额',
-      state: '状态',
-      client_order_ref: '客户参考',
-      name: '名称'
+    const getFieldMeta = (name: string): Record<string, any> => {
+      return (props.fields as Record<string, any>)?.[name] || {};
     };
-
-    const handleResetAll = () => {
-      // 1. Reset explicit search values
-      const emptyFieldValues = { ...props.fieldValues };
-      Object.keys(emptyFieldValues).forEach((k) => {
-        emptyFieldValues[k] = '';
-      });
-      emit('update:fieldValues', emptyFieldValues);
-
-      // 2. Clear quick filters and groupbys
-      emit('update:activeFilters', []);
-      emit('update:activeGroupBys', []);
-
-      // 3. Reset period and comparison stats
-      primaryPeriod.value = 'this_month';
-      customRange.value = null;
-      comparisonMode.value = 'none';
-
-      // 4. Clear dynamic custom filters
-      customFilters.value = [];
-      showCustomFilterForm.value = false;
+    const getRelationModel = (name: string): string => {
+      return getFieldMeta(name).relation || FIELD_RELATIONS[name] || '';
     };
-
-    const handleAddCustomFilter = () => {
-      const field = newFilterField.value;
-      const op = newFilterOperator.value;
-      const valStr = newFilterValue.value.trim();
-      if (!valStr) return;
-
-      let val: any = valStr;
-      if (!isNaN(Number(valStr))) {
-        val = Number(valStr);
-      }
-
-      const label = `${customFieldLabels[field] || field} ${op} ${valStr}`;
-      const domain = [field, op, val];
-
-      customFilters.value.push({
-        id: Math.random().toString(36).substr(2, 9),
-        field,
-        label,
-        operator: op,
-        val,
-        domain
-      });
-
-      newFilterValue.value = '';
-      showCustomFilterForm.value = false;
-      emitSearchState();
-    };
-
-    const handleRemoveCustomFilter = (id: string) => {
-      customFilters.value = customFilters.value.filter(cf => cf.id !== id);
-      emitSearchState();
+    const getFieldLabel = (f: any): string => {
+      const name = f?.attrs?.name || '';
+      return f?.attrs?.string || getFieldMeta(name).string || name.replace('_id', '').toUpperCase();
     };
 
     const extractNodesByTag = (node: any, tag: string): any[] => {
@@ -193,34 +520,95 @@ export const SearchView = defineComponent({
 
     const searchFields = computed(() => {
       if (!props.arch || props.arch.tag !== 'search') return [];
-      return extractNodesByTag(props.arch, 'field');
+      return extractNodesByTag(props.arch, 'field').filter((f: any) => !isTruthyArchAttr(f.attrs?.invisible));
     });
 
-    const odooFilters = computed(() => {
+    const allFilters = computed(() => {
       if (!props.arch || props.arch.tag !== 'search') return [];
-      const allFilters = extractNodesByTag(props.arch, 'filter');
-      return allFilters.filter((c: any) => !c.attrs.context?.includes('group_by'));
+      return extractSearchFilters(props.arch);
+    });
+
+    const dateFilters = computed(() => allFilters.value.filter((c: any) => Boolean(c.attrs?.date)));
+
+    const odooFilters = computed(() => {
+      return allFilters.value.filter(
+        (c: any) => !String(c.attrs?.context || '').includes('group_by') && !c.attrs?.date
+      );
     });
 
     const odooGroupBys = computed(() => {
-      if (!props.arch || props.arch.tag !== 'search') return [];
-      const allFilters = extractNodesByTag(props.arch, 'filter');
-      return allFilters.filter((c: any) => c.attrs.context?.includes('group_by'));
+      return allFilters.value.filter(
+        (c: any) => String(c.attrs?.context || '').includes('group_by')
+      );
     });
 
-    const dateFields = computed(() => {
-      const list = searchFields.value.filter((f: any) => {
-        const type = f.attrs.type;
-        const name = f.attrs.name;
-        return type === 'date' || type === 'datetime' || name?.includes('date') || name?.includes('time');
+    const activeField = computed(() => {
+      const list = searchFields.value;
+      return list.find((f: any) => f.attrs?.name === activeFieldName.value) || list[0] || null;
+    });
+
+    const filterMenuItems = computed(() => {
+      const out: any[] = [];
+      const walk = (nodes: any[]) => {
+        (nodes || []).forEach((node: any, index: number) => {
+          if (!node) return;
+          if (node.tag === 'searchpanel') return;
+          if (node.tag === 'filter') {
+            if (!String(node.attrs?.context || '').includes('group_by')) {
+              out.push({
+                kind: node.attrs?.date ? 'date-filter' : 'filter',
+                node,
+                key: `f-${node.attrs?.name || index}`
+              });
+            }
+          } else if (node.tag === 'separator') {
+            out.push({ kind: 'separator', key: `sep-${index}` });
+          } else if (node.tag === 'group' || node.tag === 'newline' || node.tag === 'search') {
+            walk(node.children || []);
+          }
+        });
+      };
+      if (props.arch?.tag === 'search') walk(props.arch.children || []);
+      return out;
+    });
+
+    const groupByMenuItems = computed(() => {
+      const out: any[] = [];
+      const walk = (nodes: any[]) => {
+        (nodes || []).forEach((node: any, index: number) => {
+          if (!node) return;
+          if (node.tag === 'searchpanel') return;
+          if (node.tag === 'filter') {
+            if (String(node.attrs?.context || '').includes('group_by')) {
+              out.push({ kind: 'filter', node, key: `g-${node.attrs?.name || index}` });
+            }
+          } else if (node.tag === 'separator') {
+            out.push({ kind: 'separator', key: `gsep-${index}` });
+          } else if (node.tag === 'group' || node.tag === 'newline' || node.tag === 'search') {
+            walk(node.children || []);
+          }
+        });
+      };
+      if (props.arch?.tag === 'search') walk(props.arch.children || []);
+      return out;
+    });
+
+    const quickSearchFields = computed(() => {
+      return searchFields.value.filter((f: any) => {
+        const name = f.attrs?.name;
+        if (!name) return false;
+        const meta = getFieldMeta(name);
+        return !!getRelationModel(name) || Array.isArray(meta.selection);
       });
-      return list.length === 0 ? [{ attrs: { name: 'create_date', string: '创建日期' } }] : list;
     });
 
-    const parseGroupByField = (contextStr: string): string => {
-      if (!contextStr) return '';
-      const match = /'group_by':\s*'([^']+)'/.exec(contextStr) || /"group_by":\s*"([^"]+)"/.exec(contextStr);
-      return match ? match[1] : '';
+    const getQuickFieldOptions = (f: any): { value: any; label: string }[] => {
+      const name = f.attrs?.name;
+      const meta = getFieldMeta(name);
+      if (Array.isArray(meta.selection) && meta.selection.length > 0) {
+        return meta.selection.map((opt: any) => ({ value: opt[0], label: opt[1] }));
+      }
+      return (relationChoices.value[name] || []).map((r) => ({ value: r.id, label: r.name }));
     };
 
     const loadRelationalChoices = async () => {
@@ -230,10 +618,9 @@ export const SearchView = defineComponent({
         });
         return;
       }
-
       for (const f of searchFields.value) {
         const name = f.attrs.name;
-        const relationModel = FIELD_RELATIONS[name];
+        const relationModel = getRelationModel(name);
         if (relationModel) {
           try {
             const records = await props.activeClient.search_read(
@@ -256,530 +643,493 @@ export const SearchView = defineComponent({
     };
 
     const emitSearchState = () => {
-      const domains: any[] = [];
-      const groupByFields: string[] = [];
+      const state = buildSearchDomain(
+        props.arch,
+        props.fieldValues,
+        props.activeFilters as string[],
+        props.activeGroupBys as string[],
+        props.fields as Record<string, any>
+      );
+      emit('searchChange', state);
+    };
 
-      // A. Explicit search criteria fields
-      for (const f of searchFields.value) {
-        const name = f.attrs.name;
-        const val = props.fieldValues[name];
-        if (val !== undefined && val !== null && val !== '') {
-          const relationModel = FIELD_RELATIONS[name];
-          if (relationModel || typeof val === 'number') {
-            domains.push([name, '=', val]);
-          } else {
-            domains.push([name, 'like', val]);
-          }
-        }
+    const setFieldValue = (name: string, value: any) => {
+      const next = { ...props.fieldValues, [name]: value };
+      emit('update:fieldValues', next);
+    };
+
+    const applySearchForField = (fieldName: string) => {
+      const text = searchText.value.trim();
+      if (!fieldName) return;
+      if (!text) {
+        showSuggestions.value = false;
+        return;
       }
+      setFieldValue(fieldName, text);
+      searchText.value = '';
+      showSuggestions.value = false;
+    };
 
-      // A.2. New Explicit Query Table criteria fields
-      for (const [name, state] of Object.entries(queryRows.value)) {
-        if (state.isActive && state.value !== undefined && state.value !== null && state.value !== '') {
-          domains.push([name, state.operator, state.value]);
-        }
+    const applySearch = () => {
+      const field = activeField.value;
+      if (!field) return;
+      activeFieldName.value = field.attrs?.name || '';
+      applySearchForField(activeFieldName.value);
+    };
+
+    const selectSuggestion = (f: any) => {
+      activeFieldName.value = f.attrs?.name || '';
+      applySearchForField(activeFieldName.value);
+    };
+
+    const removeFieldFacet = (name: string) => {
+      setFieldValue(name, '');
+    };
+
+    const activeDateSelection = (node: any): string[] => {
+      const name = node?.attrs?.name;
+      const token = (props.activeFilters as string[] || []).find((entry: any) => {
+        const parsed = parseDateFilterToken(entry, dateFilters.value);
+        return parsed && parsed.node.attrs.name === name;
+      });
+      if (token) {
+        const parsed = parseDateFilterToken(token, dateFilters.value);
+        if (parsed) return parsed.selections;
       }
+      return getDateFilterDefaultSelections(node);
+    };
 
-      // B. Predefined Filters
-      props.activeFilters.forEach((filterName: any) => {
-        const filterNode = odooFilters.value.find((f: any) => f.attrs.name === filterName);
-        if (filterNode && filterNode.attrs.domain) {
-          try {
-            const cleanDomainStr = filterNode.attrs.domain.replace(/'/g, '"');
-            const parsedDomain = JSON.parse(cleanDomainStr);
-            if (Array.isArray(parsedDomain)) {
-              domains.push(...parsedDomain);
-            }
-          } catch (e) {}
-        }
+    const setDateFilterSelection = (node: any, selections: string[]) => {
+      const name = node?.attrs?.name;
+      const list = (props.activeFilters as string[] || []).filter((entry: any) => {
+        if (entry === name) return false;
+        const parsed = parseDateFilterToken(entry, dateFilters.value);
+        return !(parsed && parsed.node.attrs.name === name);
       });
+      if (selections.length > 0) list.push(encodeDateFilterSelection(name, selections));
+      emit('update:activeFilters', list);
+    };
 
-      // C. Predefined GroupBys
-      props.activeGroupBys.forEach((filterName: any) => {
-        const filterNode = odooGroupBys.value.find((f: any) => f.attrs.name === filterName);
-        if (filterNode && filterNode.attrs.context) {
-          const field = parseGroupByField(filterNode.attrs.context);
-          if (field) {
-            groupByFields.push(field);
-          }
-        }
-      });
+    const shiftRelativeDate = (node: any, delta: number) => {
+      const current = activeDateSelection(node)[0] || '';
+      const match = /^(today|this_week|this_month|this_quarter|this_year)(?:@(-?\d+))?$/.exec(current);
+      if (!match) return;
+      const offset = Number(match[2] || 0) + delta;
+      setDateFilterSelection(node, [offset === 0 ? match[1] : `${match[1]}@${offset}`]);
+    };
 
-      // D. Dynamic Custom Filters
-      customFilters.value.forEach((cf) => {
-        domains.push(cf.domain);
-      });
-
-      // E. Multi-Period comparison payload
-      let comparisonPayload = null;
-      if (comparisonMode.value !== 'none') {
-        const [pStart, pEnd] = getPrimaryRange(primaryPeriod.value, customRange.value);
-        const [cStart, cEnd] = getComparisonRange(pStart, pEnd, comparisonMode.value);
-        comparisonPayload = {
-          field: compareDateField.value,
-          mode: comparisonMode.value,
-          primaryRange: [pStart, pEnd],
-          comparisonRange: [cStart, cEnd]
-        };
+    const removeFilterFacet = (name: string) => {
+      const parsed = parseDateFilterToken(name, dateFilters.value);
+      if (parsed) {
+        setDateFilterSelection(parsed.node, []);
+        return;
       }
+      emit('update:activeFilters', (props.activeFilters as string[]).filter((f: any) => f !== name));
+    };
 
-      emit('searchChange', {
-        domain: domains,
-        groupBy: groupByFields,
-        comparison: comparisonPayload
-      });
+    const removeGroupByFacet = (name: string) => {
+      emit('update:activeGroupBys', (props.activeGroupBys as string[]).filter((g: any) => g !== name));
+    };
+
+    const toggleFilter = (name: string) => {
+      const list = props.activeFilters as string[];
+      const dateNode = dateFilters.value.find((f: any) => f.attrs?.name === name);
+      if (dateNode) {
+        const active = list.some((entry: any) => {
+          const parsed = parseDateFilterToken(entry, dateFilters.value);
+          return entry === name || (parsed && parsed.node.attrs.name === name);
+        });
+        setDateFilterSelection(dateNode, active ? [] : getDateFilterDefaultSelections(dateNode));
+        return;
+      }
+      const next = list.includes(name) ? list.filter((f) => f !== name) : [...list, name];
+      emit('update:activeFilters', next);
+    };
+
+    const toggleGroupBy = (name: string) => {
+      const list = props.activeGroupBys as string[];
+      const next = list.includes(name) ? list.filter((g) => g !== name) : [...list, name];
+      emit('update:activeGroupBys', next);
+    };
+
+    const handleInputKeydown = (event: KeyboardEvent) => {
+      if (event.key === 'Enter') {
+        applySearch();
+      } else if (event.key === 'Escape') {
+        showSuggestions.value = false;
+        searchText.value = '';
+      }
+    };
+
+    const handleDocumentPointerDown = (event: Event) => {
+      const root = rootRef.value;
+      const target = event.target;
+      if (isSelectPopoverTarget(target)) return;
+      if (root && target instanceof Node && !root.contains(target)) {
+        openMenu.value = null;
+        showSuggestions.value = false;
+      }
     };
 
     let isInitializing = false;
 
-    const initQueryRows = () => {
-      isInitializing = true;
-      const fields = extractNodesByTag(props.arch, 'field');
-      const newRows: Record<string, any> = {};
-      fields.forEach((f: any) => {
-        const name = f.attrs.name;
-        newRows[name] = {
-          isActive: false,
-          operator: FIELD_RELATIONS[name] ? '=' : 'like',
-          value: ''
-        };
-      });
-      queryRows.value = newRows;
-      Promise.resolve().then(() => {
-        isInitializing = false;
-      });
+    const syncActiveField = () => {
+      const list = searchFields.value;
+      if (!list.some((f: any) => f.attrs?.name === activeFieldName.value)) {
+        activeFieldName.value = list[0]?.attrs?.name || '';
+      }
     };
 
     if (getCurrentInstance()) {
       onMounted(() => {
+        isInitializing = true;
+        syncActiveField();
         loadRelationalChoices();
-        initQueryRows();
+        Promise.resolve().then(() => { isInitializing = false; });
+        if (typeof document !== 'undefined') {
+          document.addEventListener('pointerdown', handleDocumentPointerDown);
+        }
+      });
+      onBeforeUnmount(() => {
+        if (typeof document !== 'undefined') {
+          document.removeEventListener('pointerdown', handleDocumentPointerDown);
+        }
       });
     }
+
     watch(() => props.arch, () => {
       loadRelationalChoices();
-      initQueryRows();
+      syncActiveField();
     }, { deep: true });
 
-    // Watch any inner state and re-emit
     watch([
       () => props.fieldValues,
       () => props.activeFilters,
-      () => props.activeGroupBys,
-      compareDateField,
-      primaryPeriod,
-      customRange,
-      comparisonMode,
-      customFilters,
-      queryRows
+      () => props.activeGroupBys
     ], () => {
       if (isInitializing) return;
       emitSearchState();
     }, { deep: true });
 
-    return () => {
-      const fields = searchFields.value;
+    const renderFacets = () => {
+      const nodes: any[] = [];
       const filters = odooFilters.value;
       const groupBys = odooGroupBys.value;
 
-      // Compile active facet badges
-      const filterBadges = (props.activeFilters || []).map((filterName: any) => {
-        const filterNode = odooFilters.value.find((f: any) => f.attrs.name === filterName);
-        const label = filterNode ? (filterNode.attrs.string || filterNode.attrs.name) : filterName;
-        return h(ElTag, {
+      (props.activeFilters as string[] || []).forEach((filterName: any) => {
+        const dateSelection = parseDateFilterToken(filterName, dateFilters.value);
+        const filterNode = dateSelection
+          ? dateSelection.node
+          : filters.find((f: any) => f.attrs?.name === filterName);
+        const baseLabel = filterNode ? (filterNode.attrs.string || filterNode.attrs.name) : filterName;
+        const label = dateSelection
+          ? `${baseLabel}: ${formatDateFilterSelection(dateSelection.selections, dateSelection.node)}`
+          : baseLabel;
+        nodes.push(h('span', {
           key: `filter-${filterName}`,
-          closable: true,
-          size: 'small',
-          type: 'warning',
-          class: 'o_facet_badge',
-          onClose: () => {
-            const next = props.activeFilters.filter((f: any) => f !== filterName);
-            emit('update:activeFilters', next);
-          }
-        }, { default: () => label });
-      });
-
-      const groupByBadges = (props.activeGroupBys || []).map((gName: any) => {
-        const gbNode = odooGroupBys.value.find((f: any) => f.attrs.name === gName);
-        const label = gbNode ? (gbNode.attrs.string || gbNode.attrs.name) : gName;
-        return h(ElTag, {
-          key: `groupby-${gName}`,
-          closable: true,
-          size: 'small',
-          type: 'success',
-          class: 'o_facet_badge',
-          onClose: () => {
-            const next = props.activeGroupBys.filter((g: any) => g !== gName);
-            emit('update:activeGroupBys', next);
-          }
-        }, { default: () => `分组: ${label}` });
-      });
-
-      const fieldBadges = fields.map((f: any) => {
-        const name = f.attrs.name;
-        const val = props.fieldValues[name];
-        if (val === undefined || val === null || val === '') {
-          return null;
-        }
-        const label = f.attrs.string || name.replace('_id', '').toUpperCase();
-        let displayValue = val;
-        if (relationChoices.value[name]) {
-          const choice = relationChoices.value[name].find((c: any) => c.id === val);
-          if (choice) {
-            displayValue = choice.name;
-          }
-        }
-        const badgeLabel = `${label}: ${displayValue}`;
-        return h(ElTag, {
-          key: `field-${name}`,
-          closable: true,
-          size: 'small',
-          type: 'primary',
-          class: 'o_facet_badge',
-          onClose: () => {
-            const next = { ...props.fieldValues, [name]: '' };
-            emit('update:fieldValues', next);
-          }
-        }, { default: () => badgeLabel });
-      }).filter(Boolean);
-
-      const allBadges = [...filterBadges, ...groupByBadges, ...fieldBadges];
-
-      const renderFilterButtons = (nodes: any[]): any[] => {
-        const items: any[] = [];
-        nodes.forEach((node, index) => {
-          if (node.tag === 'filter' && !node.attrs.context?.includes('group_by')) {
-            items.push(h(ElCheckboxButton, {
-              key: node.attrs.name || index,
-              label: node.attrs.name
-            }, { default: () => node.attrs.string || node.attrs.name }));
-          } else if (node.tag === 'separator') {
-            items.push(h('div', {
-              key: `sep-${index}`,
-              class: 'inline-block w-[1px] h-4 bg-slate-300 mx-2 align-middle self-center'
-            }));
-          } else if (node.tag === 'group' || node.tag === 'newline' || node.tag === 'search') {
-            if (node.children && Array.isArray(node.children)) {
-              items.push(...renderFilterButtons(node.children));
-            }
-          }
-        });
-        return items;
-      };
-
-      const renderGroupByButtons = (nodes: any[]): any[] => {
-        const items: any[] = [];
-        nodes.forEach((node, index) => {
-          if (node.tag === 'filter' && node.attrs.context?.includes('group_by')) {
-            items.push(h(ElCheckboxButton, {
-              key: node.attrs.name || index,
-              label: node.attrs.name
-            }, { default: () => node.attrs.string || node.attrs.name }));
-          } else if (node.tag === 'separator') {
-            items.push(h('div', {
-              key: `sep-${index}`,
-              class: 'inline-block w-[1px] h-4 bg-slate-300 mx-2 align-middle self-center'
-            }));
-          } else if (node.tag === 'group' || node.tag === 'newline' || node.tag === 'search') {
-            if (node.children && Array.isArray(node.children)) {
-              items.push(...renderGroupByButtons(node.children));
-            }
-          }
-        });
-        return items;
-      };
-
-      const renderPredefinedFiltersGroupRow = () => {
-        if (filters.length === 0) return null;
-
-        return h('div', {
-          class: 'o_predefined_filters_row flex flex-wrap items-center gap-y-3 border-t border-slate-100 pt-3 pb-1 mb-1 text-xs'
+          class: 'o_search_facet o_search_facet_filter',
+          'data-filter': filterName
         }, [
-          h('div', { class: 'flex items-center gap-2' }, [
-            h('span', { class: 'text-[11px] font-semibold text-slate-400 uppercase tracking-wider whitespace-nowrap' }, '快捷过滤 (Quick Filters):'),
-            h(ElCheckboxGroup, {
-              modelValue: props.activeFilters as any,
-              'onUpdate:modelValue': (val: any) => { emit('update:activeFilters', val); },
-              size: 'small',
-              class: 'o_quick_filters_group'
-            }, {
-              default: () => renderFilterButtons(props.arch.children || [])
-            })
-          ])
-        ]);
-      };
-
-      const renderQueryTable = () => {
-        if (fields.length === 0) return h('div', { class: 'text-sm text-slate-400 p-4 text-center' }, '无可用的查询字段。');
-
-        return h('div', { class: 'flex flex-col border border-slate-200 rounded-md overflow-hidden bg-white shadow-sm' }, [
-          // Table Header Row
-          h('div', { class: 'grid grid-cols-[60px_1fr_1fr_2fr] gap-4 bg-slate-100 p-2 text-xs font-semibold text-slate-500 border-b border-slate-200 uppercase tracking-wider' }, [
-            h('span', { class: 'text-center' }, '启用'),
-            h('span', null, '字段名称'),
-            h('span', null, '比较条件'),
-            h('span', null, '检索数值')
-          ]),
-          // Table Data Rows
-          h('div', { class: 'flex flex-col max-h-[260px] overflow-y-auto divide-y divide-slate-100' }, fields.map((f: any, index: number) => {
-            const name = f.attrs.name;
-            const label = f.attrs.string || name.replace('_id', '').toUpperCase();
-            const rowState = queryRows.value[name];
-            if (!rowState) return null;
-
-            const relationModel = FIELD_RELATIONS[name];
-
-            // Render adaptive value input widget
-            const valueInputWidget = relationModel 
-              ? h(ElSelect, {
-                  modelValue: rowState.value,
-                  'onUpdate:modelValue': (val: any) => { rowState.value = val; },
-                  placeholder: `选择${label}...`,
-                  clearable: true,
-                  size: 'small',
-                  style: 'width: 100%'
-                }, {
-                  default: () => (relationChoices.value[name] || []).map((opt) => h(ElOption, {
-                    key: opt.id,
-                    value: opt.id,
-                    label: opt.name
-                  }))
-                })
-              : h(ElInput, {
-                  modelValue: rowState.value,
-                  'onUpdate:modelValue': (val: string) => { rowState.value = val; },
-                  placeholder: `输入${label}检索值...`,
-                  clearable: true,
-                  size: 'small',
-                  style: 'width: 100%'
-                });
-
-            return h('div', {
-              key: name,
-              class: `grid grid-cols-[60px_1fr_1fr_2fr] gap-4 p-2 items-center text-sm ${index % 2 === 0 ? 'bg-white' : 'bg-slate-50/20'} hover:bg-slate-50 transition-colors`
-            }, [
-              // Checkbox Toggle
-              h('div', { class: 'flex justify-center' }, [
-                h(ElCheckbox, {
-                  modelValue: rowState.isActive,
-                  'onUpdate:modelValue': (val: any) => { rowState.isActive = !!val; }
-                })
-              ]),
-              // Field Label
-              h('span', { class: 'font-medium text-slate-700 truncate' }, label),
-              // Operator Selector
-              h(ElSelect, {
-                modelValue: rowState.operator,
-                'onUpdate:modelValue': (val: string) => { rowState.operator = val; },
-                size: 'small',
-                style: 'width: 100%'
-              }, {
-                default: () => [
-                  h(ElOption, { value: '=', label: '等于 (=)' }),
-                  h(ElOption, { value: '!=', label: '不等于 (!=)' }),
-                  h(ElOption, { value: 'like', label: '包含 (like)' }),
-                  h(ElOption, { value: '>', label: '大于 (>)' }),
-                  h(ElOption, { value: '<', label: '小于 (<)' })
-                ]
-              }),
-              // Adaptive input
-              valueInputWidget
-            ]);
-          }))
-        ]);
-      };
-
-      const children: any[] = [
-        // 1. Title
-        h('div', { class: 'text-sm font-semibold text-slate-800 border-b border-slate-100 pb-2 flex items-center justify-between' }, [
-          h('span', { class: 'flex items-center gap-1.5' }, [
-            h('span', null, '🔍 显式多条件快捷检索')
-          ]),
+          h('span', { class: 'o_search_facet_label' }, label),
           h('button', {
-            class: 'text-xs text-slate-400 hover:text-[#714B67] hover:font-semibold font-normal transition-all cursor-pointer flex items-center gap-1 bg-white hover:bg-slate-50 border border-slate-200 hover:border-[#714B67] px-2 py-1 rounded-md shadow-sm',
-            onClick: handleResetAll
-          }, [
-            h('i', { class: 'fa fa-refresh', style: 'font-size: 11px;' }),
-            h('span', null, '重置条件')
-          ])
-        ])
-      ];
+            type: 'button',
+            class: 'o_search_facet_close',
+            'aria-label': 'Remove',
+            onClick: () => removeFilterFacet(filterName)
+          }, '×')
+        ]));
+      });
 
-      // Facets row (only if any badge exists)
-      if (allBadges.length > 0) {
-        children.push(h('div', {
-          class: 'o_searchview_facets flex flex-wrap gap-2 items-center bg-slate-50 p-2 rounded-md border border-slate-200'
-        }, allBadges));
+      (props.activeGroupBys as string[] || []).forEach((gName: any) => {
+        const gbNode = groupBys.find((f: any) => f.attrs?.name === gName);
+        const label = gbNode ? (gbNode.attrs.string || gbNode.attrs.name) : gName;
+        nodes.push(h('span', {
+          key: `groupby-${gName}`,
+          class: 'o_search_facet o_search_facet_groupby',
+          'data-groupby': gName
+        }, [
+          h('span', { class: 'o_search_facet_label' }, `Group By: ${label}`),
+          h('button', {
+            type: 'button',
+            class: 'o_search_facet_close',
+            'aria-label': 'Remove',
+            onClick: () => removeGroupByFacet(gName)
+          }, '×')
+        ]));
+      });
+
+      searchFields.value.forEach((f: any) => {
+        const name = f.attrs?.name;
+        if (!name) return;
+        const val = props.fieldValues[name];
+        if (val === undefined || val === null || val === '') return;
+        const label = getFieldLabel(f);
+        let displayValue = val;
+        const meta = getFieldMeta(name);
+        if (Array.isArray(meta.selection)) {
+          const found = meta.selection.find((opt: any) => opt[0] === val);
+          if (found) displayValue = found[1];
+        } else if (relationChoices.value[name]) {
+          const choice = relationChoices.value[name].find((c) => c.id === val || String(c.id) === String(val));
+          if (choice) displayValue = choice.name;
+        }
+        nodes.push(h('span', {
+          key: `field-${name}`,
+          class: 'o_search_facet o_search_facet_field',
+          'data-field': name
+        }, [
+          h('span', { class: 'o_search_facet_label' }, `${label}: ${displayValue}`),
+          h('button', {
+            type: 'button',
+            class: 'o_search_facet_close',
+            'aria-label': 'Remove',
+            onClick: () => removeFieldFacet(name)
+          }, '×')
+        ]));
+      });
+
+      return nodes;
+    };
+
+    const renderSuggestions = () => {
+      const fields = searchFields.value;
+      if (fields.length === 0) return null;
+      const text = searchText.value.trim();
+      return h('div', {
+        class: 'o_search_autocomplete o_search_menu',
+        onMousedown: (e: Event) => e.preventDefault()
+      }, [
+        ...fields.map((f: any) => {
+          const label = getFieldLabel(f);
+          const title = text ? `Search ${label} for: "${text}"` : `Search ${label}`;
+          return h('button', {
+            key: `sugg-${f.attrs?.name}`,
+            type: 'button',
+            class: ['o_search_menu_item', 'o_search_field_suggestion', activeField.value?.attrs?.name === f.attrs?.name ? 'active' : ''],
+            onClick: () => selectSuggestion(f)
+          }, [
+            h('i', { class: 'fa fa-search o_search_field_icon' }),
+            h('span', { class: 'o_search_field_label' }, label),
+            text ? h('span', { class: 'o_search_field_text' }, `: "${text}"`) : null
+          ]);
+        })
+      ]);
+    };
+
+    const renderFiltersMenu = () => {
+      const items: any[] = [];
+      const quickFields = quickSearchFields.value;
+      if (quickFields.length > 0) {
+        items.push(h('div', { key: 'quick-header', class: 'o_search_menu_header' }, 'Search by'));
+        quickFields.forEach((f: any) => {
+          const name = f.attrs.name;
+          const label = getFieldLabel(f);
+          const options = getQuickFieldOptions(f);
+          items.push(h('div', { key: `quick-${name}`, class: 'o_search_menu_quick_field' }, [
+            h('label', { class: 'o_search_menu_quick_label' }, label),
+            h(ElSelectV2, {
+              class: 'o_input o_search_quick_select o_ecosystem_select',
+              name,
+              modelValue: props.fieldValues[name] === undefined || props.fieldValues[name] === null ? '' : String(props.fieldValues[name]),
+              options: [
+                { value: '', label: '—' },
+                ...options.map((opt) => ({ value: String(opt.value), label: opt.label }))
+              ],
+              'onUpdate:modelValue': (raw: any) => {
+                const value = raw === undefined || raw === null ? '' : String(raw);
+                const meta = getFieldMeta(name);
+                if (value === '') {
+                  setFieldValue(name, '');
+                } else if (!Array.isArray(meta.selection)) {
+                  setFieldValue(name, Number(value));
+                } else {
+                  const option = meta.selection.find((opt: any) => String(opt[0]) === value);
+                  setFieldValue(name, option ? option[0] : value);
+                }
+              }
+            })
+          ]));
+        });
+        if (filterMenuItems.value.length > 0) {
+          items.push(h('div', { key: 'quick-sep', class: 'dropdown-divider o_search_menu_separator' }));
+        }
       }
 
-      // 2. Explicit Search Inputs Grid (Slice to max 2 prominent fields on the primary bar)
-      children.push(fields.length > 0 ? h('div', { class: 'grid grid-cols-1 md:grid-cols-2 gap-4 mb-2 max-w-2xl' }, fields.slice(0, 2).map((f: any) => {
-        const name = f.attrs.name;
-        const label = f.attrs.string || name.replace('_id', '').toUpperCase();
-        const relationModel = FIELD_RELATIONS[name];
-
-        const inputWidget = relationModel 
-          ? h(ElSelect, {
-              modelValue: props.fieldValues[name],
-              'onUpdate:modelValue': (val: any) => {
-                const next = { ...props.fieldValues, [name]: val };
-                emit('update:fieldValues', next);
-              },
-              placeholder: `选择${label}`,
+      filterMenuItems.value.forEach((item: any) => {
+        if (item.kind === 'separator') {
+          items.push(h('div', { key: item.key, class: 'dropdown-divider o_search_menu_separator' }));
+          return;
+        }
+        const node = item.node;
+        const name = node.attrs?.name;
+        const label = node.attrs?.string || name;
+        if (item.kind === 'date-filter') {
+          const selections = activeDateSelection(node);
+          const current = selections[0] || '';
+          const periodOptions = getDateFilterPeriodOptions(node);
+          const options = periodOptions.some((option) => option.id === current)
+            ? periodOptions
+            : [{ id: current, label: formatDateFilterSelection([current], node) }, ...periodOptions];
+          const isRelative = /^(today|this_week|this_month|this_quarter|this_year)/.test(current);
+          items.push(h('div', {
+            key: item.key,
+            class: ['o_search_menu_item', 'o_search_date_filter', selections.length > 0 ? 'active' : ''],
+            'data-filter': name
+          }, [
+            h('span', { class: 'o_search_date_label' }, label),
+            isRelative ? h('button', {
+              type: 'button',
+              class: 'o_search_date_shift o_search_date_prev',
+              'data-period-shift': '-1',
+              onClick: () => shiftRelativeDate(node, -1)
+            }, '‹') : null,
+            h(ElSelectV2, {
+              class: 'o_input o_search_date_period o_ecosystem_select',
+              modelValue: current,
               clearable: true,
-              size: 'small',
-              style: 'width: 100%'
-            }, {
-              default: () => (relationChoices.value[name] || []).map((opt) => h(ElOption, {
-                key: opt.id,
-                value: opt.id,
-                label: opt.name
-              }))
-            })
-          : h(ElInput, {
-              modelValue: props.fieldValues[name],
-              'onUpdate:modelValue': (val: string) => {
-                const next = { ...props.fieldValues, [name]: val };
-                emit('update:fieldValues', next);
-              },
-              placeholder: `搜索${label}...`,
-              clearable: true,
-              size: 'small',
-              style: 'width: 100%'
-            });
-
-        return h('div', { key: name, class: 'flex flex-col gap-1' }, [
-          h('label', { class: 'text-[11px] font-semibold text-slate-500 uppercase tracking-wider' }, label),
-          inputWidget
-        ]);
-      })) : null);
-
-      // 3. Combined Predefined Filters & GroupBys Row (Single horizontal line with divider)
-      children.push(renderPredefinedFiltersGroupRow());
-
-      // 4. Collapsible Toggler Bar (Centered button inside full-width dividing bar)
-      children.push(h('div', {
-        class: 'o_adv_toggle_bar flex items-center justify-center border-t border-b border-slate-100 py-2.5 my-1 bg-slate-50/50 hover:bg-slate-50 cursor-pointer transition-colors',
-        onClick: () => { showAdvancedPanel.value = !showAdvancedPanel.value; }
-      }, [
-        h('button', {
-          class: 'o_adv_toggle_btn text-xs text-slate-500 hover:text-[#714B67] hover:font-semibold transition-all cursor-pointer flex items-center gap-1.5 bg-transparent border-0 font-medium',
+              options: [
+                { value: '', label: '—' },
+                ...options.map((option) => ({ value: option.id, label: option.label }))
+              ],
+              'onUpdate:modelValue': (raw: any) => {
+                const value = raw === undefined || raw === null ? '' : String(raw);
+                setDateFilterSelection(node, value ? [value] : []);
+              }
+            }),
+            isRelative ? h('button', {
+              type: 'button',
+              class: 'o_search_date_shift o_search_date_next',
+              'data-period-shift': '1',
+              onClick: () => shiftRelativeDate(node, 1)
+            }, '›') : null
+          ]));
+          return;
+        }
+        const active = (props.activeFilters as string[] || []).some((entry: any) => {
+          if (entry === name) return true;
+          const parsed = parseDateFilterToken(entry, dateFilters.value);
+          return Boolean(parsed && parsed.node.attrs.name === name);
+        });
+        items.push(h('button', {
+          key: item.key,
+          type: 'button',
+          class: ['dropdown-item', 'o_search_menu_item', 'o_filter_item', active ? 'active' : ''],
+          'data-filter': name,
+          onClick: () => toggleFilter(name)
         }, [
-          h('i', { class: showAdvancedPanel.value ? 'fa fa-chevron-up' : 'fa fa-chevron-down', style: 'font-size: 10px; color: #714B67;' }),
-          h('span', null, showAdvancedPanel.value ? '收起高级分析与自定义筛选' : '展开高级分析与自定义筛选 (含 统计期间对比、同环比分析、自定义多字段过滤条件)')
-        ])
-      ]));
+          h('i', { class: active ? 'fa fa-check o_search_item_check' : 'fa o_search_item_check' }),
+          h('span', null, label)
+        ]));
+      });
 
-      // 5. Advanced Panel Card Container
-      children.push(showAdvancedPanel.value ? h('div', {
-        class: 'o_adv_panel_card bg-slate-50 border border-slate-150 rounded-xl p-4 flex flex-col mt-1 transition-all shadow-sm'
-      }, [
-        h(ElTabs, {
-          modelValue: activeTab.value,
-          'onUpdate:modelValue': (val: any) => { activeTab.value = val; },
-          class: 'o_search_hub_tabs',
-          style: '--el-color-primary: #714B67;'
-        }, {
-          default: () => [
-            h(ElTabPane, { label: '🔍 显式多条件检索', name: 'query_table' }, {
-              default: () => h('div', { class: 'p-2' }, [ renderQueryTable() ])
-            }),
-            h(ElTabPane, { label: '🗂️ 数据分组与排序', name: 'group_by' }, {
-              default: () => h('div', { class: 'p-4 flex flex-col gap-4 bg-white border border-slate-200 rounded-md shadow-sm' }, [
-                h('span', { class: 'text-xs text-slate-500 font-medium' }, '选择下方的分组维度进行数据聚合与汇总排序：'),
-                h(ElCheckboxGroup, {
-                  modelValue: props.activeGroupBys as any,
-                  'onUpdate:modelValue': (val: any) => { emit('update:activeGroupBys', val); },
-                  size: 'small',
-                  class: 'o_groupbys_tab_group flex flex-wrap gap-2 pt-1'
-                }, {
-                  default: () => renderGroupByButtons(props.arch.children || [])
-                })
-              ])
-            }),
-            h(ElTabPane, { label: '📅 统计期间分析', name: 'period_analysis' }, {
-              default: () => h('div', { class: 'p-4 bg-white border border-slate-200 rounded-md shadow-sm flex flex-col gap-4' }, [
-                h('div', { class: 'text-sm font-semibold text-slate-700 flex items-center gap-1.5 border-b border-slate-100 pb-2 mb-2' }, [
-                  h('span', null, '📅 统计期间与对比分析 (Period Analysis)')
-                ]),
-                h('div', { class: 'flex flex-wrap gap-6 items-center text-xs' }, [
-                  // Date Field selection
-                  h('div', { class: 'flex items-center gap-2' }, [
-                    h('span', { class: 'font-medium text-slate-500' }, '日期字段:'),
-                    h(ElSelect, {
-                      modelValue: compareDateField.value,
-                      'onUpdate:modelValue': (val: string) => { compareDateField.value = val; },
-                      placeholder: '选择字段',
-                      size: 'small',
-                      style: 'width: 110px'
-                    }, {
-                      default: () => dateFields.value.map((f: any) => h(ElOption, {
-                        key: f.attrs.name,
-                        value: f.attrs.name,
-                        label: f.attrs.string || f.attrs.name
-                      }))
-                    })
-                  ]),
-                  // Period Selection presets
-                  h('div', { class: 'flex items-center gap-2' }, [
-                    h('span', { class: 'font-medium text-slate-500' }, '分析期间:'),
-                    h(ElSelect, {
-                      modelValue: primaryPeriod.value,
-                      'onUpdate:modelValue': (val: string) => { primaryPeriod.value = val; },
-                      placeholder: '选择期间',
-                      size: 'small',
-                      style: 'width: 100px'
-                    }, {
-                      default: () => [
-                        h(ElOption, { value: 'today', label: '今天' }),
-                        h(ElOption, { value: 'this_week', label: '本周' }),
-                        h(ElOption, { value: 'this_month', label: '本月' }),
-                        h(ElOption, { value: 'this_quarter', label: '本季度' }),
-                        h(ElOption, { value: 'this_year', label: '今年' }),
-                        h(ElOption, { value: 'custom', label: '自定义' })
-                      ]
-                    })
-                  ]),
-                  // Custom range picker
-                  primaryPeriod.value === 'custom' ? h('div', { class: 'flex items-center gap-2' }, [
-                    h('span', { class: 'font-medium text-slate-500' }, '时间范围:'),
-                    h(ElDatePicker, {
-                      modelValue: customRange.value,
-                      'onUpdate:modelValue': (val: any) => { customRange.value = val; },
-                      type: 'daterange',
-                      size: 'small',
-                      'range-separator': '至',
-                      'start-placeholder': '开始日期',
-                      'end-placeholder': '结束日期',
-                      'value-format': 'YYYY-MM-DD',
-                      style: 'width: 240px'
-                    })
-                  ]) : null,
-                  // Comparison mode
-                  h('div', { class: 'flex items-center gap-2 border-l border-slate-200 pl-4' }, [
-                    h('span', { class: 'font-medium text-slate-500' }, '期间对比:'),
-                    h(ElRadioGroup, {
-                      modelValue: comparisonMode.value,
-                      'onUpdate:modelValue': (val: any) => { comparisonMode.value = val; },
-                      size: 'small'
-                    }, {
-                      default: () => [
-                        h(ElRadioButton, { label: 'none', value: 'none' }, { default: () => '不对比' }),
-                        h(ElRadioButton, { label: 'yoy', value: 'yoy' }, { default: () => '同比 (YoY)' }),
-                        h(ElRadioButton, { label: 'mom', value: 'mom' }, { default: () => '环比 (MoM)' })
-                      ]
-                    })
-                  ])
-                ])
-              ])
-            })
-          ]
-        })
-      ]) : null);
+      if (items.length === 0) {
+        items.push(h('div', { key: 'empty', class: 'o_search_menu_empty' }, 'No filters'));
+      }
+      return h('div', { class: 'dropdown-menu o_search_menu o_search_filters_menu show' }, items);
+    };
+
+    const renderGroupByMenu = () => {
+      const items: any[] = [];
+      groupByMenuItems.value.forEach((item: any) => {
+        if (item.kind === 'separator') {
+          items.push(h('div', { key: item.key, class: 'dropdown-divider o_search_menu_separator' }));
+          return;
+        }
+        const node = item.node;
+        const name = node.attrs?.name;
+        const label = node.attrs?.string || name;
+        const active = (props.activeGroupBys as string[]).includes(name);
+        items.push(h('button', {
+          key: item.key,
+          type: 'button',
+          class: ['dropdown-item', 'o_search_menu_item', 'o_groupby_item', active ? 'active' : ''],
+          'data-groupby': name,
+          onClick: () => toggleGroupBy(name)
+        }, [
+          h('i', { class: active ? 'fa fa-check o_search_item_check' : 'fa o_search_item_check' }),
+          h('span', null, label)
+        ]));
+      });
+      if (items.length === 0) {
+        items.push(h('div', { key: 'empty', class: 'o_search_menu_empty' }, 'No group bys'));
+      }
+      return h('div', { class: 'dropdown-menu o_search_menu o_search_groupby_menu show' }, items);
+    };
+
+    return () => {
+      const archString = props.arch?.attrs?.string || '';
+      const field = activeField.value;
+      const placeholder = archString || (field ? `Search ${getFieldLabel(field)}...` : 'Search...');
+      const facets = renderFacets();
 
       return h('div', {
-        class: 'o_odoo_search_view flex flex-col gap-4'
-      }, children);
+        ref: rootRef,
+        class: 'o_odoo_search_view o_search_view d-flex align-items-center gap-2'
+      }, [
+        h('div', { class: 'o_search_bar_wrap position-relative flex-grow-1' }, [
+          h('div', {
+            class: 'o_search_bar_inner d-flex flex-wrap align-items-center gap-1',
+            onClick: () => {
+              const input = rootRef.value?.querySelector('input.o_search_input') as HTMLInputElement | null;
+              if (input && !showSuggestions.value) {
+                showSuggestions.value = true;
+                input.focus();
+              }
+            }
+          }, [
+            ...facets,
+            h('input', {
+              class: 'o_search_input',
+              type: 'text',
+              autocomplete: 'off',
+              value: searchText.value,
+              placeholder,
+              'aria-label': placeholder,
+              onInput: (event: Event) => {
+                searchText.value = (event.target as HTMLInputElement).value;
+                showSuggestions.value = true;
+                openMenu.value = null;
+              },
+              onFocus: () => {
+                showSuggestions.value = true;
+                openMenu.value = null;
+              },
+              onKeydown: handleInputKeydown
+            })
+          ]),
+          showSuggestions.value ? renderSuggestions() : null
+        ]),
+        h('div', { class: 'o_search_dropdown position-relative o_search_filters' }, [
+          h('button', {
+            type: 'button',
+            class: ['btn', 'btn-secondary', 'o_search_filters_btn', 'o_dropdown_toggler_btn', openMenu.value === 'filters' ? 'show' : ''],
+            onClick: (e: Event) => {
+              e.stopPropagation();
+              openMenu.value = openMenu.value === 'filters' ? null : 'filters';
+              showSuggestions.value = false;
+            }
+          }, [
+            h('i', { class: 'fa fa-sliders me-1' }),
+            h('span', null, 'Filters')
+          ]),
+          openMenu.value === 'filters' ? renderFiltersMenu() : null
+        ]),
+        h('div', { class: 'o_search_dropdown position-relative o_search_groupby' }, [
+          h('button', {
+            type: 'button',
+            class: ['btn', 'btn-secondary', 'o_search_groupby_btn', 'o_dropdown_toggler_btn', openMenu.value === 'groupby' ? 'show' : ''],
+            onClick: (e: Event) => {
+              e.stopPropagation();
+              openMenu.value = openMenu.value === 'groupby' ? null : 'groupby';
+              showSuggestions.value = false;
+            }
+          }, [
+            h('i', { class: 'fa fa-bars me-1' }),
+            h('span', null, 'Group By')
+          ]),
+          openMenu.value === 'groupby' ? renderGroupByMenu() : null
+        ])
+      ]);
     };
   }
 });
@@ -790,16 +1140,28 @@ export const SearchPanelRenderer = defineComponent({
   props: {
     arch: { type: Object, required: true },
     activeClient: { type: Object, required: false },
-    activeContext: { type: Object, required: false }
+    activeContext: { type: Object, required: false },
+    fields: { type: Object, default: () => ({}) }
   },
   emits: ['filterChange'],
   setup(props, { emit }) {
-    const selections = ref<Record<string, any[]>>({});
+    const initialSelections: Record<string, any[]> = {};
+    for (const [key, value] of Object.entries(props.activeContext || {})) {
+      if (!key.startsWith('searchpanel_default_')) continue;
+      const name = key.slice('searchpanel_default_'.length);
+      if (value === false || value === null || value === undefined || value === '') continue;
+      initialSelections[name] = Array.isArray(value) ? value : [value];
+    }
+    const selections = ref<Record<string, any[]>>(initialSelections);
     const fieldTrees = ref<Record<string, any[]>>({});
 
+    const getSearchPanelNode = () => {
+      if (!props.arch || props.arch.tag !== 'search') return null;
+      return props.arch.children?.find((c: any) => c.tag === 'searchpanel') || null;
+    };
+
     const getSearchFields = () => {
-      if (!props.arch || props.arch.tag !== 'search') return [];
-      const panel = props.arch.children?.find((c: any) => c.tag === 'searchpanel');
+      const panel = getSearchPanelNode();
       if (!panel) return [];
       return panel.children?.filter((c: any) => c.tag === 'field') || [];
     };
@@ -841,7 +1203,16 @@ export const SearchPanelRenderer = defineComponent({
 
       for (const f of fields) {
         const name = f.attrs.name;
-        const relationModel = FIELD_RELATIONS[name];
+        const meta = (props.fields as Record<string, any>)?.[name] || {};
+        const relationModel = meta.relation || FIELD_RELATIONS[name] || '';
+        if (Array.isArray(meta.selection) && meta.selection.length > 0) {
+          fieldTrees.value[name] = meta.selection.map((option: any) => ({
+            id: option[0],
+            label: option[1],
+            children: []
+          }));
+          continue;
+        }
         if (relationModel) {
           try {
             const records = await props.activeClient.search_read(
@@ -854,67 +1225,85 @@ export const SearchPanelRenderer = defineComponent({
             );
             fieldTrees.value[name] = buildHierarchy(records);
           } catch (e) {
-            fieldTrees.value[name] = [];
+            try {
+              const records = await props.activeClient.search_read(
+                relationModel,
+                [],
+                ['name'],
+                undefined,
+                undefined,
+                props.activeContext || {}
+              );
+              fieldTrees.value[name] = buildHierarchy(records);
+            } catch (e2) {
+              fieldTrees.value[name] = [];
+            }
           }
+        } else {
+          fieldTrees.value[name] = [];
         }
       }
     };
 
-    const handleNodeCheck = (fieldName: string, checkedKeys: any[]) => {
-      selections.value[fieldName] = checkedKeys;
-
+    const buildPanelDomain = (selectionMap: Record<string, any[]>): any[] => {
       const domains: any[] = [];
-      for (const [key, selectedIds] of Object.entries(selections.value)) {
+      for (const [key, selectedIds] of Object.entries(selectionMap)) {
         if (selectedIds && selectedIds.length > 0) {
           if (selectedIds.length === 1) {
             domains.push([key, '=', selectedIds[0]]);
           } else {
-            const orList: any[] = [];
-            for (let i = 0; i < selectedIds.length - 1; i++) {
-              orList.push('|');
-            }
-            selectedIds.forEach((id) => orList.push([key, '=', id]));
-            domains.push(...orList);
+            domains.push([key, 'in', selectedIds]);
           }
         }
       }
+      return domains;
+    };
 
-      emit('filterChange', domains);
+    const handleNodeCheck = (fieldName: string, checkedKeys: any[]) => {
+      selections.value = { ...selections.value, [fieldName]: checkedKeys };
+      emit('filterChange', buildPanelDomain(selections.value));
     };
 
     if (getCurrentInstance()) {
-      onMounted(loadFieldTrees);
+      onMounted(() => {
+        loadFieldTrees();
+        if (Object.keys(initialSelections).length > 0) {
+          emit('filterChange', buildPanelDomain(selections.value));
+        }
+      });
     }
-    watch(() => props.arch, loadFieldTrees, { deep: true });
+    watch(() => [props.arch, props.fields, props.activeContext], loadFieldTrees, { deep: true });
 
     return () => {
       const fields = getSearchFields();
       if (fields.length === 0) return null;
+      const panelNode = getSearchPanelNode();
+      const panelClass = panelNode?.attrs?.class || '';
 
       return h('aside', {
-        class: 'o_search_panel_renderer',
-        style: 'width: 260px; background: white; border-right: 1px solid #e2e8f0; padding: 20px; box-sizing: border-box; display: flex; flex-direction: column; gap: 20px;'
+        class: ['o_search_panel_renderer', panelClass]
       }, [
-        h('div', {
-          style: 'font-size: 14px; font-weight: 600; color: #1e293b; border-bottom: 1px solid #e2e8f0; padding-bottom: 12px; display: flex; align-items: center; gap: 8px;'
-        }, [
-          h('span', null, '📂 层级过滤面板')
-        ]),
-
         ...fields.map((f: any) => {
           const name = f.attrs.name;
-          const label = f.attrs.string || name.replace('_id', '').toUpperCase();
+          const meta = (props.fields as Record<string, any>)?.[name] || {};
+          const label = f.attrs.string || meta.string || name.replace('_id', '').toUpperCase();
           const treeData = fieldTrees.value[name] || [];
+          const expand = f.attrs.expand === '1' || f.attrs.expand === 'true' || f.attrs.expand === 'True';
+          const enableCounters = f.attrs.enable_counters === '1' || f.attrs.enable_counters === 'true' || f.attrs.enable_counters === 'True';
 
-          return h('div', { key: name, style: 'display: flex; flex-direction: column; gap: 10px;' }, [
-            h('div', {
-              style: 'font-size: 12px; font-weight: 600; color: #64748b; text-transform: uppercase; letter-spacing: 0.05em;'
-            }, label),
-
+          return h('div', {
+            key: name,
+            class: 'o_search_panel_section',
+            'data-field': name,
+            'data-expand': expand ? '1' : '0',
+            'data-enable-counters': enableCounters ? '1' : '0'
+          }, [
+            h('div', { class: 'o_search_panel_section_header o_search_panel_label' }, label),
             h(ElTree, {
               data: treeData,
               showCheckbox: true,
               nodeKey: 'id',
+              defaultCheckedKeys: selections.value[name] || [],
               defaultExpandAll: true,
               props: {
                 label: 'label',
@@ -922,15 +1311,14 @@ export const SearchPanelRenderer = defineComponent({
               },
               renderContent: (h_render: any, { node }: any) => {
                 const iconClass = f.attrs.icon || 'fa-folder';
-                return h_render('span', { style: 'display: flex; align-items: center; gap: 6px;' }, [
-                  h_render('i', { class: `fa ${iconClass}`, style: 'color: #94a3b8; font-size: 12px;' }),
-                  h_render('span', null, node.label)
+                return h_render('span', { class: 'o_search_panel_tree_label', style: 'display: flex; align-items: center; gap: 6px;' }, [
+                  f.attrs.icon ? h_render('i', { class: `fa ${iconClass}`, style: 'color: #94a3b8; font-size: 12px;' }) : null,
+                  h_render('span', { class: 'o_search_panel_node_name' }, node.label)
                 ]);
               },
               onCheck: (node: any, checkState: any) => {
                 handleNodeCheck(name, checkState.checkedKeys);
-              },
-              style: 'font-size: 13px; color: #334155; --el-tree-node-hover-bg-color: #f1f5f9; --el-color-primary: #714B67;'
+              }
             })
           ]);
         })

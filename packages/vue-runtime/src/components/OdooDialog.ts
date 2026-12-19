@@ -10,6 +10,7 @@ export interface OdooDialogConfig {
   onConfirm?: (data?: any) => void;
   confirmLabel?: string;
   cancelLabel?: string;
+  hideFooter?: boolean;
 }
 
 // Centrally managed active dialogs stack (supports nested modals/stacked wizards)
@@ -66,7 +67,7 @@ export const OdooDialog = defineComponent({
     };
 
     return () => {
-      const { title, size = 'md', component, props: compProps = {}, confirmLabel = '保存并关闭', cancelLabel = '丢弃' } = props.config;
+      const { title, size = 'md', component, props: compProps = {}, confirmLabel = '保存并关闭', cancelLabel = '丢弃', hideFooter = false } = props.config;
       const sizeStyle = widthMap[size as keyof typeof widthMap] || widthMap.md;
 
       return h('div', {
@@ -105,7 +106,7 @@ export const OdooDialog = defineComponent({
           ]),
 
           // 3. Dialog Footer
-          h('div', {
+          hideFooter ? null : h('div', {
             class: 'o_dialog_footer px-6 py-4 border-t border-slate-100 bg-slate-50 flex justify-end gap-3 rounded-b-xl'
           }, [
             // Discard Button

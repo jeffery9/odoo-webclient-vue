@@ -1,5 +1,6 @@
 import { describe, test, expect } from 'vitest';
 import { Registry, componentRegistry, collaborationRegistry } from '../src/registry.js';
+import { subscribeBusEvents, emitBusEvent } from '../src/eventBus.js';
 import { ACTION_MANAGER_KEY, ROUTER_KEY, SESSION_KEY } from '../src/di.js';
 import { provide, inject, defineComponent, createApp } from 'vue';
 import { ActionManager } from '@odoo/sdk';
@@ -41,6 +42,36 @@ describe('Odoo Vue Component Registry & DI Bus', () => {
     expect(typeof ACTION_MANAGER_KEY).toBe('symbol');
     expect(typeof ROUTER_KEY).toBe('symbol');
     expect(typeof SESSION_KEY).toBe('symbol');
+  });
+
+  test('should support sequenced entries, contains and force options in Registry', () => {
+    const registry = new Registry<any>();
+    registry.add('late', 'late', { sequence: 90 });
+    registry.add('early', 'early', { sequence: 10 });
+    registry.add('late', 'new-late');
+    expect(registry.contains('late')).toBe(true);
+    expect(registry.getEntries()).toEqual([
+      ['early', 'early'],
+      ['late', 'new-late'],
+    ]);
+    registry.add('early', 'kept', { force: false });
+    expect(registry.get('early')).toBe('early');
+    expect(registry.remove('early')).toBe(true);
+    expect(registry.contains('early')).toBe(false);
+  });
+
+  test('should deliver declared bus events and ignore unknown or invalid subscriptions', () => {
+    let received: any = null;
+    const unsubscribe = subscribeBusEvents({
+      'CLEAR-CACHES': (payload) => { received = payload; },
+      'UNKNOWN_EVENT': () => { throw new Error('should not be admitted'); },
+    });
+    expect(emitBusEvent('CLEAR-CACHES', { source: 'test' })).toBe(true);
+    expect(received).toEqual({ source: 'test' });
+    expect(emitBusEvent('UNKNOWN_EVENT', 1)).toBe(false);
+    unsubscribe();
+    emitBusEvent('CLEAR-CACHES', { source: 'after' });
+    expect(received).toEqual({ source: 'test' });
   });
 });
 

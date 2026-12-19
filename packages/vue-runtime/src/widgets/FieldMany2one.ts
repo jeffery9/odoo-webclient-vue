@@ -8,6 +8,7 @@ export const FieldMany2one = defineComponent({
     name: { type: String, required: true },
     readonly: { type: Boolean, default: false },
     options: { type: Object, default: () => ({}) },
+    relation: { type: String, default: '' },
     context: { type: Object, default: () => ({}) }
   },
   setup(props) {
