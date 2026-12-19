@@ -1,5 +1,6 @@
 import { describe, test, expect, vi } from 'vitest';
 import { RecordProxy, RPCClient, SessionManager, ArchCompiler, Context } from '@odoo/sdk';
+import { getSavedConfig } from '../src/config.js';
 import { partnerRecords, searchPanelDomain, filteredRecords } from '../src/workspace/state.js';
 import { OdooControlPanel } from '../src/workspace/OdooControlPanel.js';
 
@@ -174,6 +175,38 @@ describe('Odoo WebClient Dynamic Boot & TDD Metadrive Pipeline', () => {
     expect(hostUrl).toBe('https://odoo-enterprise.com');
 
     // Restore state
+    if (originalWindow) {
+      (global as any).window = originalWindow;
+    } else {
+      delete (global as any).window;
+    }
+  });
+
+  test('should default hostUrl to current origin in standalone and addon mode', () => {
+    const originalWindow = (global as any).window;
+    const originalLocalStorage = (global as any).localStorage;
+    (global as any).localStorage = { getItem: () => null };
+    (global as any).window = {
+      location: {
+        pathname: '/',
+        origin: 'http://localhost:5173'
+      }
+    };
+
+    const standalone = getSavedConfig();
+    expect(standalone.isDevMode).toBe(true);
+    expect(standalone.hostUrl).toBe('http://localhost:5173');
+
+    (global as any).window.location.pathname = '/web';
+    const addon = getSavedConfig();
+    expect(addon.isDevMode).toBe(false);
+    expect(addon.hostUrl).toBe('http://localhost:5173');
+
+    if (originalLocalStorage === undefined) {
+      delete (global as any).localStorage;
+    } else {
+      (global as any).localStorage = originalLocalStorage;
+    }
     if (originalWindow) {
       (global as any).window = originalWindow;
     } else {
