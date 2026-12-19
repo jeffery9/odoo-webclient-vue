@@ -463,7 +463,7 @@ const buildActionRawDomain = (action: any, modelFields: Record<string, any>): an
   let actionDomain: any[] = [];
   if (action?.domain) {
     if (typeof action.domain === 'string') {
-      actionDomain = Domain.parseString(action.domain);
+      actionDomain = Domain.parseString(action.domain, activeContext.value);
     } else if (Array.isArray(action.domain)) {
       actionDomain = action.domain;
     }

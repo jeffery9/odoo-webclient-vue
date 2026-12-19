@@ -139,7 +139,12 @@ export function admitActionHandlers(
     if (key !== actionType && key !== '*') return;
     admitted.push({ key, index, invoke: handler });
   });
-  return admitted;
+  return admitted.sort((a, b) => {
+    if (a.key === b.key) return a.index - b.index;
+    if (a.key === actionType) return -1;
+    if (b.key === actionType) return 1;
+    return a.index - b.index;
+  });
 }
 
 /** `ir.actions.report handlers`: ordered short-circuit handlers. */
@@ -204,7 +209,11 @@ export function admitViewDescriptor(descriptor: any, viewTypes: string[] = []): 
   if (!type || (Array.isArray(viewTypes) && viewTypes.length && !viewTypes.includes(type))) return null;
   const Controller = boundedFunction(descriptor.Controller);
   if (!Controller) return null;
-  for (const key of ['Renderer', 'Model', 'ArchParser', 'Compiler', 'props', 'SearchModel', 'SearchPanel', 'ControlPanel']) {
+  for (const key of ['Renderer', 'Model', 'ArchParser', 'Compiler', 'props']) {
+    if (descriptor[key] === undefined || descriptor[key] === null) continue;
+    if (typeof descriptor[key] !== 'function') return null;
+  }
+  for (const key of ['SearchModel', 'SearchPanel', 'ControlPanel']) {
     if (descriptor[key] === undefined || descriptor[key] === null) continue;
     if (typeof descriptor[key] !== 'function' && !plainObject(descriptor[key])) return null;
   }
@@ -591,20 +600,32 @@ export function viewDescriptorProps(viewProps: any, descriptor: any, config: any
   return merged;
 }
 
-/** Subscriptions limited to the declared bus-event closed set. */
+/** Subscriptions limited to the declared bus-event closed set (or an explicit allow-list). */
 export function admitBusEvents(
   subscriptions: any,
   allowed: string[] = BUS_EVENT_NAMES as unknown as string[],
   limit = EXTENSION_LIMIT
 ): Array<{ name: string; invoke: Function }> {
   if (!plainObject(subscriptions)) return [];
-  const names = Array.isArray(allowed) ? allowed.filter((name) => (BUS_EVENT_NAMES as readonly string[]).includes(name)) : [];
-  const admitted: Array<{ name: string; invoke: Function }> = [];
-  for (const [name, invoke] of Object.entries(subscriptions).slice(0, EXTENSION_LIMIT)) {
-    if (admitted.length >= limit || !names.includes(name) || typeof invoke !== 'function') continue;
-    admitted.push({ name, invoke });
+  const names = new Set(
+    (Array.isArray(allowed) ? allowed : []).filter((name): name is string => typeof name === 'string' && name.length > 0)
+  );
+  const admitted: Array<{ name: string; invoke: Function; order: number }> = [];
+  let order = 0;
+  for (const [name, invoke] of Object.entries(subscriptions)) {
+    if (admitted.length >= limit) break;
+    if (!names.has(name) || typeof invoke !== 'function') continue;
+    admitted.push({ name, invoke, order: order++ });
   }
-  return admitted.sort((a, b) => (BUS_EVENT_NAMES as readonly string[]).indexOf(a.name) - (BUS_EVENT_NAMES as readonly string[]).indexOf(b.name));
+  return admitted
+    .sort((a, b) => {
+      const aRank = (BUS_EVENT_NAMES as readonly string[]).indexOf(a.name);
+      const bRank = (BUS_EVENT_NAMES as readonly string[]).indexOf(b.name);
+      const aOrder = aRank >= 0 ? aRank : BUS_EVENT_NAMES.length + a.order;
+      const bOrder = bRank >= 0 ? bRank : BUS_EVENT_NAMES.length + b.order;
+      return aOrder - bOrder;
+    })
+    .map(({ name, invoke }) => ({ name, invoke }));
 }
 
 export function admitClearUncommittedCallbacks(entries: Array<[string, any]>, limit = EXTENSION_LIMIT): Array<{ key: string; invoke: Function }> {
@@ -636,7 +657,6 @@ export function clientActionFromState(registry: any, state: any): any {
       if (found) tag = boundedKey(found[0]) || '';
     }
   }
-  if (!tag && raw.includes('.')) tag = boundedKey(raw) || '';
   if (!tag) return null;
   const context = plainObject(state.context) ? { ...state.context } : {};
   if (Number.isFinite(state.active_id)) context.active_id = state.active_id;
@@ -658,7 +678,7 @@ export function viewArchInfo(viewProps: any, descriptor: any, config: any = {}):
   const source = plainObject(props.archInfo) ? props.archInfo
     : plainObject(scope.archInfo) ? scope.archInfo : {};
   return {
-    arch: typeof source.arch === 'string' ? source.arch.slice(0, 4096) : '',
+    arch: typeof source.arch === 'string' ? source.arch : '',
     activeActions: plainObject(source.activeActions)
       ? Object.fromEntries(Object.entries(source.activeActions).slice(0, EXTENSION_LIMIT)) : {},
     fields: plainObject(source.fields)
@@ -710,15 +730,22 @@ export function viewControllerContract(descriptor: any, viewProps: any, config: 
   };
 }
 
-export async function runClearUncommittedCallbacks(callbacks: any[], limit = EXTENSION_LIMIT): Promise<{ ok: boolean; count: number }> {
+export async function runClearUncommittedCallbacks(
+  callbacks: any[],
+  limit = EXTENSION_LIMIT
+): Promise<{ ok: boolean; count: number; index?: number; error?: any; reason?: 'declined' | 'error' }> {
   if (!Array.isArray(callbacks)) return { ok: true, count: 0 };
+  const entries = callbacks.slice(0, limit);
   let count = 0;
-  for (const entry of callbacks.slice(0, limit)) {
+  for (let index = 0; index < entries.length; index++) {
+    const entry = entries[index];
     if (!plainObject(entry) || typeof entry.invoke !== 'function') continue;
     try {
       const result = await entry.invoke();
-      if (result === false) return { ok: false, count };
-    } catch { return { ok: false, count }; }
+      if (result === false) return { ok: false, count, index, reason: 'declined' };
+    } catch (error) {
+      return { ok: false, count, index, reason: 'error', error };
+    }
     count += 1;
   }
   return { ok: true, count };

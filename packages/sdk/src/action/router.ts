@@ -24,6 +24,15 @@ export interface OdooRouteState {
 }
 
 const isNumericSegment = (value: string): boolean => /^\d+$/.test(value);
+const UNSAFE_PARAM_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+const safeDecode = (value: string): string => {
+  try {
+    return decodeURIComponent(value);
+  } catch (_error) {
+    return value;
+  }
+};
 
 const parseQueryString = (raw: string): Record<string, string> => {
   const params: Record<string, string> = {};
@@ -36,13 +45,9 @@ const parseQueryString = (raw: string): Record<string, string> => {
   for (const pair of clean.split('&')) {
     if (!pair) continue;
     const [rawKey, rawVal = ''] = pair.split('=');
-    const key = decodeURIComponent(rawKey.replace(/\+/g, ' '));
-    if (!key) continue;
-    try {
-      params[key] = decodeURIComponent(rawVal.replace(/\+/g, ' '));
-    } catch (_error) {
-      params[key] = rawVal;
-    }
+    const key = safeDecode(rawKey.replace(/\+/g, ' '));
+    if (!key || UNSAFE_PARAM_KEYS.has(key)) continue;
+    params[key] = safeDecode(rawVal.replace(/\+/g, ' '));
   }
   return params;
 };
@@ -86,6 +91,12 @@ export function parseOdooLocation(pathname: string, search = '', hash = ''): Odo
       }
     }
     if (hasPathAction) {
+      route.menuId = params.menu_id;
+      route.viewType = params.view_type;
+      return route;
+    }
+    if (segments.length === 1 && isNumericSegment(segments[0])) {
+      route.activeId = Number(segments[0]);
       route.menuId = params.menu_id;
       route.viewType = params.view_type;
       return route;
@@ -149,13 +160,16 @@ export function buildOdooPath(state: OdooPathState): string {
 export class HashRouter {
   private location: HashLocation;
   private listeners: ((params: Record<string, string>) => void)[] = [];
+  private boundTrigger = () => this.triggerNavigate();
+  private listeningWindow: any = null;
 
   constructor(location?: HashLocation) {
     this.location = location || (typeof globalThis !== 'undefined' && (globalThis as any).location) || { hash: '' };
     
     // Bind real browser window event listener if present
     if (typeof globalThis !== 'undefined' && (globalThis as any).window) {
-      (globalThis as any).window.addEventListener('hashchange', () => this.triggerNavigate());
+      this.listeningWindow = (globalThis as any).window;
+      this.listeningWindow.addEventListener('hashchange', this.boundTrigger);
     }
   }
 
@@ -167,9 +181,10 @@ export class HashRouter {
     const params: Record<string, string> = {};
     const pairs = cleanHash.split('&');
     for (const pair of pairs) {
-      const [key, val] = pair.split('=');
-      if (key) {
-        params[decodeURIComponent(key)] = val ? decodeURIComponent(val) : '';
+      const [rawKey, val] = pair.split('=');
+      const key = rawKey ? safeDecode(rawKey.replace(/\+/g, ' ')) : '';
+      if (key && !UNSAFE_PARAM_KEYS.has(key)) {
+        params[key] = val ? safeDecode(val.replace(/\+/g, ' ')) : '';
       }
     }
     return params;
@@ -178,19 +193,32 @@ export class HashRouter {
   setParams(params: Record<string, string | number>): void {
     const pairs: string[] = [];
     for (const [key, val] of Object.entries(params)) {
+      if (UNSAFE_PARAM_KEYS.has(key)) continue;
       pairs.push(`${encodeURIComponent(key)}=${encodeURIComponent(String(val))}`);
     }
     const hashString = pairs.length > 0 ? `#${pairs.join('&')}` : '';
     this.location.hash = hashString;
   }
 
-  onNavigate(callback: (params: Record<string, string>) => void): void {
+  onNavigate(callback: (params: Record<string, string>) => void): () => void {
     this.listeners.push(callback);
+    return () => {
+      const index = this.listeners.indexOf(callback);
+      if (index >= 0) this.listeners.splice(index, 1);
+    };
+  }
+
+  dispose(): void {
+    if (this.listeningWindow) {
+      this.listeningWindow.removeEventListener('hashchange', this.boundTrigger);
+      this.listeningWindow = null;
+    }
+    this.listeners = [];
   }
 
   triggerNavigate(): void {
     const currentParams = this.getParams();
-    for (const listener of this.listeners) {
+    for (const listener of [...this.listeners]) {
       try {
         listener(currentParams);
       } catch (e) {

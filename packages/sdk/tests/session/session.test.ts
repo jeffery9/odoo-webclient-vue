@@ -91,4 +91,39 @@ describe('Odoo Session Runtime', () => {
     expect(client.getCSRFToken()).toBeNull();
     expect(session.userContext).toEqual({});
   });
+
+  test('should treat invalid uid values as unauthenticated', () => {
+    const client = new RPCClient({ endpoint: 'http://localhost:8069' });
+    const session = new SessionManager(client);
+
+    session.setSessionState({ uid: 0 });
+    expect(session.isAuthenticated).toBe(false);
+    expect(session.uid).toBeNull();
+
+    session.setSessionState({ uid: false as any });
+    expect(session.isAuthenticated).toBe(false);
+
+    session.setSessionState({ uid: 2, name: 123 as any, userContext: [] as any });
+    expect(session.isAuthenticated).toBe(true);
+    expect(session.uid).toBe(2);
+    expect(session.name).toBeNull();
+    expect(session.userContext).toEqual({});
+  });
+
+  test('should reject login responses without a valid uid and clear prior state', async () => {
+    const client = new RPCClient({ endpoint: 'http://localhost:8069' });
+    const session = new SessionManager(client);
+    session.setSessionState({ uid: 2, csrfToken: 'old_token' });
+
+    (fetch as any).mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ jsonrpc: '2.0', id: 1, result: { uid: false } })
+    });
+
+    await expect(session.login('demo', 'admin', 'wrong')).rejects.toThrow(/valid user id/);
+    expect(session.isAuthenticated).toBe(false);
+    expect(session.uid).toBeNull();
+    expect(session.csrfToken).toBeNull();
+    expect(client.getCSRFToken()).toBeNull();
+  });
 });

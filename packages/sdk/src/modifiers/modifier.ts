@@ -1,11 +1,14 @@
 import { DomainNode } from '../domain/ast.js';
 import { Domain } from '../domain/parser.js';
 import { Expression } from '../context/expression.js';
+import { ExprNode } from '../context/ast.js';
 
 export interface CompiledModifiers {
   invisible?: boolean | DomainNode | any;
   readonly?: boolean | DomainNode | any;
   required?: boolean | DomainNode | any;
+  /** Parsed dynamic attrs expression retained for record-aware evaluation. */
+  attrsExpr?: ExprNode;
 }
 
 export interface ModifierSpec {
@@ -14,6 +17,16 @@ export interface ModifierSpec {
   invisible?: string | boolean;
   required?: string | boolean;
   states?: string;
+}
+
+const DYNAMIC_ATTR_KEYS = new Set(['invisible', 'readonly', 'required']);
+export const MODIFIER_ATTRIBUTE_KEYS = ['invisible', 'readonly', 'required', 'states', 'attrs'] as const;
+
+function containsIdentifier(node: any): boolean {
+  if (!node || typeof node !== 'object') return false;
+  if (Array.isArray(node)) return node.some(containsIdentifier);
+  if ((node as any).type === 'identifier') return true;
+  return Object.entries(node).some(([key, value]) => key !== 'type' && containsIdentifier(value));
 }
 
 export class Modifier {
@@ -47,60 +60,87 @@ export class Modifier {
     }
 
     if (spec.attrs) {
-      let attrsObj: Record<string, any> = {};
       if (typeof spec.attrs === 'string') {
         const trimmed = spec.attrs.trim();
         if (trimmed) {
+          let exprAst: ExprNode;
           try {
-            const exprAst = Expression.parse(trimmed);
-            attrsObj = Expression.evaluate(exprAst, {});
+            exprAst = Expression.parse(trimmed);
           } catch (e) {
-            console.warn(`Failed to parse attrs expression: "${trimmed}"`, e);
+            throw new Error(`Failed to parse attrs expression: "${trimmed}" (${(e as Error)?.message || e})`);
+          }
+          if (containsIdentifier(exprAst)) {
+            // Depends on record fields; evaluate with the record context at runtime.
+            compiled.attrsExpr = exprAst;
+          } else {
+            let attrsObj: any;
+            try {
+              attrsObj = Expression.evaluate(exprAst, {});
+            } catch (e) {
+              throw new Error(`Failed to evaluate attrs expression: "${trimmed}" (${(e as Error)?.message || e})`);
+            }
+            this.applyAttrs(compiled, attrsObj);
           }
         }
       } else if (typeof spec.attrs === 'object') {
-        attrsObj = spec.attrs;
-      }
-
-      for (const [mod, domain] of Object.entries(attrsObj)) {
-        if (mod === 'invisible' || mod === 'readonly' || mod === 'required') {
-          const modType = mod as 'invisible' | 'readonly' | 'required';
-          if (Array.isArray(domain)) {
-            const parsedDomain = Domain.parse(domain);
-            const existing = compiled[modType];
-            if (existing === undefined || existing === false) {
-              compiled[modType] = parsedDomain;
-            } else if (existing === true) {
-              // statically true overrides
-            } else {
-              compiled[modType] = {
-                operator: '|',
-                operands: [existing, parsedDomain]
-              };
-            }
-          } else if (typeof domain === 'boolean') {
-            compiled[modType] = domain;
-          }
-        }
+        this.applyAttrs(compiled, spec.attrs);
       }
     }
 
     return compiled;
   }
 
+  private static applyAttrs(compiled: CompiledModifiers, attrsObj: any): void {
+    if (!attrsObj || typeof attrsObj !== 'object' || Array.isArray(attrsObj)) return;
+    for (const [mod, domain] of Object.entries(attrsObj)) {
+      if (!DYNAMIC_ATTR_KEYS.has(mod)) continue;
+      const modType = mod as 'invisible' | 'readonly' | 'required';
+      if (Array.isArray(domain)) {
+        const parsedDomain = Domain.parse(domain);
+        const existing = compiled[modType];
+        if (existing === undefined || existing === false) {
+          compiled[modType] = parsedDomain;
+        } else if (existing === true) {
+          // statically true overrides
+        } else {
+          compiled[modType] = {
+            operator: '|',
+            operands: [existing, parsedDomain]
+          };
+        }
+      } else if (typeof domain === 'boolean') {
+        compiled[modType] = domain;
+      }
+    }
+  }
+
   private static parseStaticShortcut(val: any): boolean | any {
     if (typeof val === 'boolean') return val;
     const s = String(val).trim();
-    if (s === '1' || s === 'true' || s === 'True') return true;
-    if (s === '0' || s === 'false' || s === 'False') return false;
+    if (s === '') return false;
+    if (s === '1' || s.toLowerCase() === 'true') return true;
+    if (s === '0' || s.toLowerCase() === 'false') return false;
 
     // Compile dynamic Python-like expressions (Odoo 19 native syntax)
     try {
       return Expression.parse(s);
     } catch (e) {
-      console.warn(`Failed to parse modifier expression: "${s}"`, e);
-      return false;
+      throw new Error(`Failed to parse modifier expression: "${s}" (${(e as Error)?.message || e})`);
     }
+  }
+
+  private static createEvalContext(record: Record<string, any>, env: Record<string, any>): Record<string, any> {
+    const baseEnv = env || {};
+    return new Proxy(baseEnv, {
+      get: (target, prop) => {
+        if (typeof prop !== 'string') return undefined;
+        if (Object.prototype.hasOwnProperty.call(target, prop)) return target[prop];
+        if (prop in Object.prototype) return undefined;
+        if (!record) return undefined;
+        if (typeof (record as any).get === 'function') return (record as any).get(prop);
+        return Object.prototype.hasOwnProperty.call(record, prop) ? record[prop] : undefined;
+      }
+    });
   }
 
   static evaluate(
@@ -108,17 +148,29 @@ export class Modifier {
     record: Record<string, any>,
     env: Record<string, any>
   ): Record<string, boolean> {
+    const evalContext = this.createEvalContext(record, env);
+    let effective = compiled;
+    if (compiled.attrsExpr) {
+      effective = { ...compiled };
+      delete effective.attrsExpr;
+      try {
+        const attrsObj = Expression.evaluate(compiled.attrsExpr, evalContext);
+        this.applyAttrs(effective, attrsObj);
+      } catch (e) {
+        console.warn('Failed to evaluate dynamic attrs expression against record', e);
+      }
+    }
     return {
-      invisible: this.evaluateCondition(compiled.invisible, record, env),
-      readonly: this.evaluateCondition(compiled.readonly, record, env),
-      required: this.evaluateCondition(compiled.required, record, env)
+      invisible: this.evaluateCondition(effective.invisible, record, evalContext),
+      readonly: this.evaluateCondition(effective.readonly, record, evalContext),
+      required: this.evaluateCondition(effective.required, record, evalContext)
     };
   }
 
   private static evaluateCondition(
     condition: boolean | DomainNode | any | undefined,
     record: Record<string, any>,
-    env: Record<string, any>
+    evalContext: Record<string, any>
   ): boolean {
     if (condition === undefined) return false;
     if (typeof condition === 'boolean') return condition;
@@ -131,13 +183,6 @@ export class Modifier {
 
       // 2. Evaluate dynamic Python expression (Odoo 19 style AST)
       if (condition.type) {
-        // Create an evaluation context that prioritizes the record proxy getter
-        const evalContext = new Proxy(env || {}, {
-          get: (target, prop: string) => {
-            if (prop in target) return target[prop];
-            return record.get ? record.get(prop) : record[prop];
-          }
-        });
         return !!Expression.evaluate(condition, evalContext);
       }
     } catch (e) {

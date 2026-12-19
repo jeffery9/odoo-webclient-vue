@@ -111,5 +111,51 @@ describe('Odoo 20 path router', () => {
     for (const state of cases) {
       expect(parseOdooLocation(buildOdooPath(state))).toMatchObject(state);
     }
+    expect(buildOdooPath({ activeId: 5 })).toBe('/odoo/5');
+    expect(parseOdooLocation('/odoo/5')).toMatchObject({ activeId: 5 });
+    expect(parseOdooLocation(buildOdooPath({ activeId: 5, action: 67 }))).toMatchObject({
+      activeId: 5,
+      action: 67
+    });
+  });
+
+  test('handles malformed percent-encoding and unsafe query keys without throwing', () => {
+    const parsed = parseOdooLocation(
+      '/odoo/action-67',
+      '?menu_id=%E0%A4%A&view_type=form&__proto__=polluted',
+      '#id=%E0%A4%A&constructor=bad'
+    );
+    expect(parsed.action).toBe(67);
+    expect(parsed.viewType).toBe('form');
+    expect(parsed.params.menu_id).toBe('%E0%A4%A');
+    expect(Object.prototype.hasOwnProperty.call(parsed.params, '__proto__')).toBe(false);
+    expect(Object.prototype.hasOwnProperty.call(parsed.params, 'constructor')).toBe(false);
+    expect(({} as any).polluted).toBeUndefined();
+
+    const router = new HashRouter({ hash: '#action=%E0%A4%A&id=%&__proto__=x' });
+    expect(router.getParams()).toEqual({ action: '%E0%A4%A', id: '%' });
+    expect(({} as any).polluted).toBeUndefined();
+  });
+
+  test('removes browser hashchange listener on dispose', () => {
+    const listeners = new Map<string, Function>();
+    const fakeWindow = {
+      addEventListener: vi.fn((name: string, fn: Function) => listeners.set(name, fn)),
+      removeEventListener: vi.fn((name: string, fn: Function) => {
+        if (listeners.get(name) === fn) listeners.delete(name);
+      }),
+    };
+    vi.stubGlobal('window', fakeWindow);
+    try {
+      const router = new HashRouter({ hash: '#action=1' });
+      expect(fakeWindow.addEventListener).toHaveBeenCalledWith('hashchange', expect.any(Function));
+      const handler = listeners.get('hashchange');
+      expect(handler).toBeTypeOf('function');
+      router.dispose();
+      expect(fakeWindow.removeEventListener).toHaveBeenCalledWith('hashchange', handler);
+      expect(listeners.has('hashchange')).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

@@ -2,12 +2,17 @@ import { ComparisonOperator, ExprNode } from './ast.js';
 
 const MAX_EVAL_DEPTH = 128;
 const BLOCKED_PROPERTIES = new Set(['__proto__', 'prototype', 'constructor']);
+const BLOCKED_MEMBER_PROPERTIES = new Set([
+  ...BLOCKED_PROPERTIES,
+  'toString', 'valueOf', 'toLocaleString', '__defineGetter__', '__defineSetter__',
+  '__lookupGetter__', '__lookupSetter__', 'hasOwnProperty', 'isPrototypeOf', 'propertyIsEnumerable',
+]);
 
 /** Python-like truthiness used by Odoo expressions and QWeb templates. */
 export function pyTruthy(value: any): boolean {
   if (value === null || value === undefined) return false;
   if (typeof value === 'boolean') return value;
-  if (typeof value === 'number') return value !== 0 && !Number.isNaN(value);
+  if (typeof value === 'number') return value !== 0;
   if (typeof value === 'string') return value.length > 0;
   if (typeof value === 'function') return true;
   if (Array.isArray(value)) return value.length > 0;
@@ -48,6 +53,12 @@ export function pyEquals(left: any, right: any): boolean {
   if (isFormattedFieldRef(right)) {
     return pyEquals(left, (right as any).raw_value);
   }
+  if (typeof left === 'boolean' || typeof right === 'boolean') {
+    if (typeof left === 'boolean' && typeof right === 'boolean') return left === right;
+    if (typeof left === 'boolean' && typeof right === 'number') return (left ? 1 : 0) === right;
+    if (typeof right === 'boolean' && typeof left === 'number') return left === (right ? 1 : 0);
+    return false;
+  }
   if (Array.isArray(left) && Array.isArray(right)) {
     return left.length === right.length && left.every((item, index) => pyEquals(item, right[index]));
   }
@@ -55,7 +66,9 @@ export function pyEquals(left: any, right: any): boolean {
     const leftKeys = Object.keys(left);
     const rightKeys = Object.keys(right);
     if (leftKeys.length !== rightKeys.length) return false;
-    return leftKeys.every((key) => pyEquals(left[key], right[key]));
+    return leftKeys.every(
+      (key) => Object.prototype.hasOwnProperty.call(right, key) && pyEquals(left[key], right[key])
+    );
   }
   return false;
 }
@@ -73,29 +86,62 @@ function pyContains(container: any, item: any): boolean {
   return false;
 }
 
+function unwrapNumericOperand(value: any): any {
+  return isFormattedFieldRef(value) ? value.raw_value : value;
+}
+
 function pyArithmetic(operator: string, left: any, right: any): any {
+  const leftValue = unwrapNumericOperand(left);
+  const rightValue = unwrapNumericOperand(right);
   switch (operator) {
     case '+':
-      if (typeof left === 'string' || typeof right === 'string') {
-        return String(left ?? '') + String(right ?? '');
+      if (typeof leftValue === 'string' || typeof rightValue === 'string') {
+        return String(leftValue ?? '') + String(rightValue ?? '');
       }
-      if (Array.isArray(left) && Array.isArray(right)) return [...left, ...right];
-      return (left ?? 0) + (right ?? 0);
+      if (Array.isArray(leftValue) && Array.isArray(rightValue)) return [...leftValue, ...rightValue];
+      return (leftValue ?? 0) + (rightValue ?? 0);
     case '-':
-      return (left ?? 0) - (right ?? 0);
+      return (leftValue ?? 0) - (rightValue ?? 0);
     case '*':
-      return (left ?? 0) * (right ?? 0);
+      return (leftValue ?? 0) * (rightValue ?? 0);
     case '/':
-      return (left ?? 0) / (right ?? 0);
+      return (leftValue ?? 0) / (rightValue ?? 0);
     case '//':
-      return Math.floor((left ?? 0) / (right ?? 0));
-    case '%':
-      return (left ?? 0) % (right ?? 0);
+      return Math.floor((leftValue ?? 0) / (rightValue ?? 0));
+    case '%': {
+      const divisor = Number(rightValue ?? 0);
+      if (divisor === 0) throw new Error('Integer modulo by zero');
+      return (((Number(leftValue ?? 0) % divisor) + divisor) % divisor);
+    }
     case '**':
-      return (left ?? 0) ** (right ?? 0);
+      return (leftValue ?? 0) ** (rightValue ?? 0);
     default:
       return undefined;
   }
+}
+
+function pythonRound(value: any, digits: any = 0): number {
+  const number = Number(value);
+  if (!Number.isFinite(number)) return number;
+  const factor = 10 ** Number(digits || 0);
+  const scaled = number * factor;
+  const floor = Math.floor(scaled);
+  const diff = scaled - floor;
+  let rounded: number;
+  if (Math.abs(diff - 0.5) < 1e-12) {
+    rounded = floor % 2 === 0 ? floor : floor + 1;
+  } else {
+    rounded = Math.round(scaled);
+  }
+  return rounded / factor;
+}
+
+function pythonMinMax(args: any[], pick: (a: any, b: any) => any): any {
+  const source = args.length === 1 && (Array.isArray(args[0]) || typeof args[0] === 'string')
+    ? Array.from(args[0] as any)
+    : args;
+  if (source.length === 0) throw new Error('min()/max() argument is an empty sequence');
+  return source.reduce((best, current) => pick(best, current));
 }
 
 const BUILTINS: Record<string, (...args: any[]) => any> = {
@@ -117,22 +163,32 @@ const BUILTINS: Record<string, (...args: any[]) => any> = {
   },
   int: (value: any) => {
     const parsed = parseInt(String(value), 10);
-    return Number.isNaN(parsed) ? 0 : parsed;
+    if (Number.isNaN(parsed)) throw new Error(`Invalid integer literal: ${String(value)}`);
+    return parsed;
   },
   float: (value: any) => {
     const parsed = parseFloat(String(value));
-    return Number.isNaN(parsed) ? 0 : parsed;
+    if (Number.isNaN(parsed)) throw new Error(`Invalid float literal: ${String(value)}`);
+    return parsed;
   },
   bool: (value: any) => pyTruthy(value),
   abs: (value: any) => Math.abs(Number(value) || 0),
-  min: (...args: any[]) => Math.min(...(args.length === 1 && Array.isArray(args[0]) ? args[0] : args)),
-  max: (...args: any[]) => Math.max(...(args.length === 1 && Array.isArray(args[0]) ? args[0] : args)),
+  min: (...args: any[]) => pythonMinMax(args, (a, b) => (a <= b ? a : b)),
+  max: (...args: any[]) => pythonMinMax(args, (a, b) => (a >= b ? a : b)),
   sum: (values: any[]) => (Array.isArray(values) ? values.reduce((acc, item) => acc + Number(item || 0), 0) : 0),
-  sorted: (values: any[]) => (Array.isArray(values) ? [...values].sort() : []),
+  sorted: (values: any[]) => {
+    if (!Array.isArray(values)) return [];
+    return [...values].sort((a, b) => {
+      if (typeof a === 'number' && typeof b === 'number') return a - b;
+      if (typeof a === 'string' && typeof b === 'string') return a < b ? -1 : a > b ? 1 : 0;
+      return String(a) < String(b) ? -1 : String(a) > String(b) ? 1 : 0;
+    });
+  },
   range: (start: any, stop?: any, step?: any) => {
     const from = stop === undefined ? 0 : Number(start);
     const to = stop === undefined ? Number(start) : Number(stop);
-    const increment = step === undefined ? 1 : Number(step) || 1;
+    if (step !== undefined && Number(step) === 0) throw new Error('range() arg 3 must not be zero');
+    const increment = step === undefined ? 1 : Number(step);
     const result: number[] = [];
     if (increment > 0) {
       for (let value = from; value < to && result.length < 10000; value += increment) result.push(value);
@@ -141,10 +197,7 @@ const BUILTINS: Record<string, (...args: any[]) => any> = {
     }
     return result;
   },
-  round: (value: any, digits = 0) => {
-    const factor = 10 ** Number(digits || 0);
-    return Math.round(Number(value) * factor) / factor;
-  },
+  round: (value: any, digits = 0) => pythonRound(value, digits),
 };
 
 export class Expression {
@@ -176,15 +229,33 @@ export class Expression {
 
       if (char === "'" || char === '"') {
         const quote = char;
+        const start = i;
         let str = '';
         i++;
         while (i < input.length && input[i] !== quote) {
           if (input[i] === '\\' && i + 1 < input.length) {
             const next = input[i + 1];
+            if (next === 'x' || next === 'u' || next === 'U') {
+              const width = next === 'x' ? 2 : next === 'u' ? 4 : 8;
+              const hex = input.slice(i + 2, i + 2 + width);
+              if (!new RegExp(`^[0-9a-fA-F]{${width}}$`).test(hex)) {
+                throw new Error(`Invalid \\${next} escape in string literal`);
+              }
+              try {
+                str += String.fromCodePoint(parseInt(hex, 16));
+              } catch (_error) {
+                throw new Error('Invalid Unicode code point in string literal');
+              }
+              i += 2 + width;
+              continue;
+            }
             const escapes: Record<string, string> = {
               n: '\n',
               t: '\t',
               r: '\r',
+              b: '\b',
+              f: '\f',
+              v: '\v',
               '\\': '\\',
               "'": "'",
               '"': '"',
@@ -204,19 +275,28 @@ export class Expression {
         continue;
       }
 
-      if (/[0-9]/.test(char)) {
+      if (/[0-9]/.test(char) || (char === '.' && /[0-9]/.test(input[i + 1] || ''))) {
         let number = '';
-        while (i < input.length && /[0-9]/.test(input[i])) {
-          number += input[i];
+        if (char === '.') {
+          number = '0.';
           i++;
-        }
-        if (input[i] === '.' && /[0-9]/.test(input[i + 1] || '')) {
-          number += '.';
-          i++;
-          while (i < input.length && /[0-9]/.test(input[i])) {
-            number += input[i];
+          while (i < input.length && /[0-9]/.test(input[i])) number += input[i++];
+        } else {
+          while (i < input.length && /[0-9]/.test(input[i])) number += input[i++];
+          if (input[i] === '.' && /[0-9]/.test(input[i + 1] || '')) {
+            number += '.';
             i++;
+            while (i < input.length && /[0-9]/.test(input[i])) number += input[i++];
           }
+        }
+        if (input[i] === 'e' || input[i] === 'E') {
+          let exponent = input[i++];
+          if (input[i] === '+' || input[i] === '-') exponent += input[i++];
+          if (!/[0-9]/.test(input[i] || '')) {
+            throw new Error(`Invalid exponent in numeric literal: ${number}${exponent}`);
+          }
+          while (i < input.length && /[0-9]/.test(input[i])) exponent += input[i++];
+          number += exponent;
         }
         tokens.push(number);
         continue;
@@ -254,7 +334,7 @@ export class Expression {
 
 function getMember(object: any, property: string): any {
   if (object === null || object === undefined) return undefined;
-  if (BLOCKED_PROPERTIES.has(property) || property.startsWith('__')) return undefined;
+  if (BLOCKED_MEMBER_PROPERTIES.has(property) || property.startsWith('__')) return undefined;
   if (property === 'get' && typeof object === 'object' && object !== null && typeof (object as any).get !== 'function') {
     return (key: string, fallback?: any) => {
       const value = object[key];
@@ -278,10 +358,13 @@ function evaluateNode(node: ExprNode | undefined | null, env: Record<string, any
       return node.value;
 
     case 'identifier': {
-      if (!BLOCKED_PROPERTIES.has(node.name)) {
+      if (!BLOCKED_PROPERTIES.has(node.name) && !node.name.startsWith('__')) {
         const hasOwn = Object.prototype.hasOwnProperty.call(env, node.name);
         const value = env[node.name];
-        if (hasOwn || value !== undefined) return value;
+        if (hasOwn) return value;
+        // Support prototype-chained QWeb scopes and Proxy virtual fields,
+        // while never returning inherited Object.prototype members.
+        if (value !== undefined && !(node.name in Object.prototype)) return value;
       }
       if (node.name === 'true') return true;
       if (node.name === 'false') return false;
@@ -399,7 +482,12 @@ function evaluateNode(node: ExprNode | undefined | null, env: Record<string, any
     case 'dictionary': {
       const result: Record<string, any> = {};
       for (const [key, valueNode] of Object.entries(node.properties)) {
-        result[key] = evaluateNode(valueNode, env, depth + 1);
+        Object.defineProperty(result, key, {
+          value: evaluateNode(valueNode, env, depth + 1),
+          enumerable: true,
+          configurable: true,
+          writable: true
+        });
       }
       return result;
     }
@@ -675,8 +763,9 @@ class ExprParser {
     if (token === 'False') return { type: 'literal', value: false };
     if (token === 'None') return { type: 'literal', value: null };
 
-    if (/^[0-9]+(\.[0-9]+)?$/.test(token)) {
-      return { type: 'literal', value: token.includes('.') ? parseFloat(token) : parseInt(token, 10) };
+    if (/^(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(token)) {
+      const value = parseFloat(token);
+      return { type: 'literal', value: /[.eE]/.test(token) ? value : parseInt(token, 10) };
     }
 
     if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(token)) {
@@ -688,7 +777,7 @@ class ExprParser {
 
   private parseDictionary(): ExprNode {
     this.expect('{');
-    const properties: Record<string, ExprNode> = {};
+    const properties: Record<string, ExprNode> = Object.create(null);
 
     while (this.peek() && this.peek() !== '}') {
       if (this.peek() === '**') {
@@ -706,7 +795,12 @@ class ExprParser {
 
       this.expect(':');
       const valNode = this.parseTernary();
-      properties[String(key)] = valNode;
+      Object.defineProperty(properties, String(key), {
+        value: valNode,
+        enumerable: true,
+        configurable: true,
+        writable: true
+      });
 
       if (!this.match(',')) break;
     }

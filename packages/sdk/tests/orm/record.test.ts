@@ -106,4 +106,33 @@ describe('Odoo Reactive Record Proxy & Transaction Cache', () => {
     expect(body.params.kwargs.fields).toEqual(['id', 'model', 'name', 'explanation']);
     expect(body.params.kwargs.context).toEqual({ lang: 'en_US', active_test: false });
   });
+
+  test('should treat false id as a new record and create instead of writing', async () => {
+    (fetch as any).mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ jsonrpc: '2.0', id: 1, result: 77 })
+    });
+    const client = new RPCClient({ endpoint: 'http://localhost:8069' });
+    const record = new RecordProxy('res.partner', { id: false, name: 'Draft' }, client);
+
+    expect(record.id).toBeNull();
+    expect(record.get('id')).toBeNull();
+    record.set('name', 'Created');
+    await record.save();
+
+    const body = JSON.parse((fetch as any).mock.calls[0][1].body);
+    expect(body.params.method).toBe('create');
+    expect(body.params.args).toEqual([{ name: 'Created' }]);
+    expect(record.id).toBe(77);
+    expect(record.get('id')).toBe(77);
+    expect(new RecordProxy('res.partner', { id: false }).get('display_name')).toBe(
+      '(res.partner, new)'
+    );
+  });
+
+  test('should not expose Object.prototype members as record fields', () => {
+    const record = new RecordProxy('res.partner', { name: 'Partner' });
+    expect(record.get('toString')).toBeUndefined();
+    expect(record.get('constructor')).toBeUndefined();
+  });
 });

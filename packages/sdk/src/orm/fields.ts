@@ -33,7 +33,7 @@ export class Fields {
     parse(v: any): number {
       if (v === null || v === undefined || v === '') return 0;
       const num = Math.round(Number(v));
-      return isNaN(num) ? 0 : num;
+      return Number.isFinite(num) ? num : 0;
     },
     format(v: number): string {
       return String(v);
@@ -44,7 +44,7 @@ export class Fields {
     parse(v: any): number {
       if (v === null || v === undefined || v === '') return 0.0;
       const num = Number(v);
-      return isNaN(num) ? 0.0 : num;
+      return Number.isFinite(num) ? num : 0.0;
     },
     format(v: number): string {
       return String(v);
@@ -55,7 +55,7 @@ export class Fields {
     parse(v: any): number {
       if (v === null || v === undefined || v === '') return 0.0;
       const num = Number(v);
-      return isNaN(num) ? 0.0 : num;
+      return Number.isFinite(num) ? num : 0.0;
     },
     format(v: number): string {
       return String(v);
@@ -64,7 +64,17 @@ export class Fields {
 
   static Boolean = {
     parse(v: any): boolean {
-      if (v === 'false') return false;
+      if (v === null || v === undefined) return false;
+      if (typeof v === 'string') {
+        const normalized = v.trim().toLowerCase();
+        if (normalized === '' || normalized === '0' || normalized === 'false' || normalized === 'no' || normalized === 'off') {
+          return false;
+        }
+        if (normalized === '1' || normalized === 'true' || normalized === 'yes' || normalized === 'on') {
+          return true;
+        }
+        return true;
+      }
       return !!v;
     },
     format(v: boolean): string {
@@ -86,9 +96,10 @@ export class Fields {
     parse(v: any): string {
       if (!v) return '';
       if (v instanceof globalThis.Date) {
-        return v.toISOString().split('T')[0];
+        if (Number.isNaN(v.getTime())) return '';
+        return formatLocalDate(v);
       }
-      return String(v).split(' ')[0];
+      return String(v).trim().split(/[ T]/)[0];
     },
     format(v: string | null | undefined): string {
       return v ? String(v) : '';
@@ -99,9 +110,10 @@ export class Fields {
     parse(v: any): string {
       if (!v) return '';
       if (v instanceof globalThis.Date) {
-        return v.toISOString().replace('T', ' ').split('.')[0];
+        if (Number.isNaN(v.getTime())) return '';
+        return formatLocalDatetime(v);
       }
-      return String(v);
+      return String(v).trim();
     },
     format(v: string | null | undefined): string {
       return v ? String(v) : '';
@@ -110,13 +122,7 @@ export class Fields {
 
   static Many2one = {
     serialize(v: any): number | false {
-      if (Array.isArray(v) && v.length > 0) {
-        return Number(v[0]);
-      }
-      if (typeof v === 'number') {
-        return v;
-      }
-      return false;
+      return normalizeRecordId(v);
     }
   };
 
@@ -141,6 +147,47 @@ export class Fields {
     },
     linkTo(id: number): any[] {
       return [[4, id, 0]];
+    },
+    unlink(id: number): any[] {
+      return [[3, id, 0]];
+    },
+    add(values: Record<string, any>): any[] {
+      return [[0, 0, values]];
+    },
+    update(id: number, values: Record<string, any>): any[] {
+      return [[1, id, values]];
+    },
+    remove(id: number): any[] {
+      return [[2, id, 0]];
     }
   };
+}
+
+function padNumber(value: number): string {
+  return String(value).padStart(2, '0');
+}
+
+function formatLocalDate(value: Date): string {
+  return `${value.getFullYear()}-${padNumber(value.getMonth() + 1)}-${padNumber(value.getDate())}`;
+}
+
+function formatLocalDatetime(value: Date): string {
+  return `${formatLocalDate(value)} ${padNumber(value.getHours())}:${padNumber(value.getMinutes())}:${padNumber(value.getSeconds())}`;
+}
+
+function normalizeRecordId(value: any): number | false {
+  let raw = value;
+  if (Array.isArray(raw)) {
+    if (raw.length === 0) return false;
+    raw = raw[0];
+  }
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (!/^\d+$/.test(trimmed)) return false;
+    raw = Number(trimmed);
+  }
+  if (typeof raw === 'number' && Number.isSafeInteger(raw) && raw > 0) {
+    return raw;
+  }
+  return false;
 }

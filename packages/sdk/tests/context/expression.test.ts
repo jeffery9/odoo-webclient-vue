@@ -82,5 +82,46 @@ describe('Odoo Expression Parser & Evaluator', () => {
     const env = { obj: { safe: 1 } };
     expect(Expression.evaluate(Expression.parse('obj.__proto__'), env)).toBeUndefined();
     expect(Expression.evaluate(Expression.parse('obj.constructor'), env)).toBeUndefined();
+    expect(Expression.evaluate(Expression.parse('obj.toString'), env)).toBeUndefined();
+    expect(Expression.evaluate(Expression.parse('toString'), env)).toBeUndefined();
+    expect(Expression.evaluate(Expression.parse('valueOf'), env)).toBeUndefined();
+    expect(Expression.evaluate(Expression.parse('__defineGetter__'), env)).toBeUndefined();
+  });
+
+  test('should match Python equality, arithmetic and builtin semantics', () => {
+    expect(Expression.evaluate(Expression.parse('True == 1'), {})).toBe(true);
+    expect(Expression.evaluate(Expression.parse('False == 0'), {})).toBe(true);
+    expect(Expression.evaluate(Expression.parse("True == '1'"), {})).toBe(false);
+    expect(Expression.evaluate(Expression.parse('a == b'), { a: { x: 1 }, b: { x: 1, y: 2 } })).toBe(false);
+    expect(Expression.evaluate(Expression.parse('a == b'), { a: { x: undefined }, b: { y: undefined } })).toBe(false);
+    expect(Expression.evaluate(Expression.parse('-7 % 2'), {})).toBe(1);
+    expect(Expression.evaluate(Expression.parse('7 % -2'), {})).toBe(-1);
+    expect(Expression.evaluate(Expression.parse('sorted([10, 2, 1])'), {})).toEqual([1, 2, 10]);
+    expect(Expression.evaluate(Expression.parse('sorted(["b", "a", "c"])'), {})).toEqual(['a', 'b', 'c']);
+    expect(Expression.evaluate(Expression.parse('round(2.5)'), {})).toBe(2);
+    expect(Expression.evaluate(Expression.parse('round(3.5)'), {})).toBe(4);
+    expect(Expression.evaluate(Expression.parse('round(3.14159, 2)'), {})).toBe(3.14);
+    expect(Expression.evaluate(Expression.parse('min("cab")'), {})).toBe('a');
+    expect(Expression.evaluate(Expression.parse('max("cab")'), {})).toBe('c');
+    expect(Expression.isTruthy(NaN)).toBe(true);
+  });
+
+  test('should reject invalid numeric builtin input and empty min/max', () => {
+    expect(() => Expression.evaluate(Expression.parse("int('abc')"), {})).toThrow();
+    expect(() => Expression.evaluate(Expression.parse("float('')"), {})).toThrow();
+    expect(() => Expression.evaluate(Expression.parse('min([])'), {})).toThrow();
+    expect(() => Expression.evaluate(Expression.parse('max()'), {})).toThrow();
+    expect(() => Expression.evaluate(Expression.parse('range(0, 3, 0)'), {})).toThrow();
+  });
+
+  test('should parse scientific notation, nested numeric literals and string escapes', () => {
+    expect(Expression.evaluate(Expression.parse('1e3 + .5'), {})).toBe(1000.5);
+    expect(Expression.evaluate(Expression.parse("'\\x41\\u0042'"), {})).toBe('AB');
+  });
+
+  test('should unwrap formatted field references for arithmetic', () => {
+    const env = { x: { value: 'Hi', raw_value: 'Hi' }, n: { value: '2', raw_value: 2 } };
+    expect(Expression.evaluate(Expression.parse("x + '!'"), env)).toBe('Hi!');
+    expect(Expression.evaluate(Expression.parse('n + 1'), env)).toBe(3);
   });
 });
