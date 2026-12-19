@@ -16,6 +16,22 @@ descriptor/props/event/RPC semantics, while native OWL extensions remain the
 compatibility baseline. This addon demonstrates shell-side feasibility; it does
 not claim that conformance gate.
 
+## Deployment topology
+
+**Recommended (default): install `webclient_vue` into Odoo and serve the Vue
+shell from the Odoo server's own HTTP port and origin.** Odoo serves the built
+Vue static bundle alongside `/web`, `/odoo`, `/scoped_app`, menus, actions and
+ORM RPC endpoints, so session cookies, authentication, CSRF tokens and menus
+are shared on the same origin. No separate Node/static server or extra port is
+required; `docker-compose.yml` verifies this same-port mode.
+
+**Optional: run the standalone `apps/web-client` app.** The Vite app can be
+started separately for local development, preview or an intentionally
+decoupled frontend (see `QUICKSTART.md`), using its proxy or an explicitly
+configured Odoo target. This path is not required for normal deployment; when
+the shell is hosted on a different origin, routing, cookies/session, CSRF and
+CORS must be handled by that deployment.
+
 ## Build and install
 
 ```bash

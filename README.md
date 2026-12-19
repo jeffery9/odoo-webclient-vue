@@ -146,7 +146,7 @@ Only the shell surface is replaced; the native Odoo runtime remains the loaded s
 
 ## 🚀 Quick Start & Development
 
-We support a **dual-boot setup** allowing you to either develop in a sandboxed local Vite proxy server or package and deploy directly into a production Odoo addon.
+**Recommended deployment:** install the `webclient_vue` addon inside Odoo and serve the Vue shell from Odoo's own HTTP port and origin, with no separate Node/static server or additional port. Running the standalone `apps/web-client` Vite app is optional and intended for local development, preview or a decoupled frontend.
 
 ### Quick Start (NPM Workspaces)
 
@@ -171,9 +171,13 @@ npm run build:addon
 npm run check:addon
 ```
 
-### Deploy as an Odoo Module
+### Deploy as an Odoo Module (Recommended)
 
-The repository ships a feasibility Odoo 20 addon at `addons/webclient_vue`. Build the bundle with `npm run build:addon`, add the repository's `addons` directory to Odoo's `addons_path`, update the Apps list and install **WebClient Vue**. The module inherits Odoo's `Home.web_client`, keeps Odoo authentication, sessions, CSRF, menus and ORM endpoints, and progressively serves the Vue shell at `/web`, `/odoo` and `/scoped_app` (including `/odoo/...` deep links and browser history routing) as a feasibility witness: views, client actions and shell surfaces without a Vue implementation are handed back to the native Odoo Web Client instead of showing a stub. Native Odoo `HttpCase` tests live in `addons/webclient_vue/tests/`. A production shell replacement must additionally preserve the runtime substrate and extension mounts; this addon does not claim that conformance gate. See **[docs/odoo-addon-deployment.md](./docs/odoo-addon-deployment.md)** for details, native test commands and documented boundaries.
+The repository ships a feasibility Odoo 20 addon at `addons/webclient_vue`. Build the bundle with `npm run build:addon`, add the repository's `addons` directory to Odoo's `addons_path`, update the Apps list and install **WebClient Vue**. Odoo serves the compiled Vue shell from its own HTTP port and origin (no separate server or additional port), sharing session cookies, CSRF tokens, menus and ORM RPC endpoints. The module inherits Odoo's `Home.web_client`, keeps Odoo authentication, sessions, CSRF, menus and ORM endpoints, and progressively serves the Vue shell at `/web`, `/odoo` and `/scoped_app` (including `/odoo/...` deep links and browser history routing) as a feasibility witness: views, client actions and shell surfaces without a Vue implementation are handed back to the native Odoo Web Client instead of showing a stub. Native Odoo `HttpCase` tests live in `addons/webclient_vue/tests/`. A production shell replacement must additionally preserve the runtime substrate and extension mounts; this addon does not claim that conformance gate. See **[docs/odoo-addon-deployment.md](./docs/odoo-addon-deployment.md)** for details, native test commands and documented boundaries.
+
+### Optional: Run the Standalone Web Client App
+
+`apps/web-client` can be run independently with Vite (for local development, preview or a decoupled frontend deployment), proxying to an Odoo backend. This is optional and not required when deploying `webclient_vue`; see **[QUICKSTART.md](./QUICKSTART.md)** for the Vite proxy workflow and configuration.
 
 *For more details on connecting to a live Odoo database, running Vite dev proxy servers, and packaging assets, please refer to our **[Developer Quick Start Guide](./QUICKSTART.md)**.*
 

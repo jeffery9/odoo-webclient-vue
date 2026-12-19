@@ -152,7 +152,7 @@ apps/web-client（外壳 surface + Action 编排 + 生态适配器 + 附加模�
 
 ## 🚀 快速开始与开发
 
-项目支持**双模式启动**：既可以在本地沙盒的 Vite 代理服务器中开发，也可以直接打包部署到生产 Odoo 附加模块中。
+**推荐部署方式**：将 `webclient_vue` 附加模块安装到 Odoo 中，由 Odoo 在同一个 HTTP 端口与同源下提供 Vue 外壳，无需额外启动 Node/静态服务器或开放新端口。`apps/web-client` 也可以选择性地独立运行，主要用于本地开发、预览或前后端分离场景。
 
 ### 快速开始（NPM Workspaces）
 
@@ -177,9 +177,13 @@ npm run build:addon
 npm run check:addon
 ```
 
-### 作为 Odoo 模块部署
+### 作为 Odoo 模块部署（推荐）
 
-仓库自带一个可行性验证用 Odoo 20 附加模块，位于 `addons/webclient_vue`。先执行 `npm run build:addon` 构建产物，再将仓库的 `addons` 目录加入 Odoo 的 `addons_path`，更新应用列表并安装 **WebClient Vue**。该模块继承 Odoo 的 `Home.web_client`，保留 Odoo 的认证、会话、CSRF、菜单与 ORM 端点，并在 `/web`、`/odoo` 与 `/scoped_app` 渐进式提供 Vue 外壳（包含 `/odoo/...` 深层链接与浏览器历史路由），作为可行性验证的见证物：凡 Vue 尚未实现的视图、客户端动作或外壳 surface，都会交还给 Odoo 原生 Web Client，而不是显示占位内容。原生 Odoo `HttpCase` 测试位于 `addons/webclient_vue/tests/`。真正的生产级外壳替换还必须保留运行时基座与扩展挂载点；本附加模块并不宣称达到该一致性门槛。详情、原生测试命令与已记录的边界见 **[docs/odoo-addon-deployment.md](./docs/odoo-addon-deployment.md)**。
+仓库自带一个可行性验证用 Odoo 20 附加模块，位于 `addons/webclient_vue`。先执行 `npm run build:addon` 构建产物，再将仓库的 `addons` 目录加入 Odoo 的 `addons_path`，更新应用列表并安装 **WebClient Vue**。Odoo 会在自身 HTTP 端口与同源下提供编译后的 Vue 外壳（无需独立服务器或额外端口），共用会话 Cookie、CSRF 令牌、菜单与 ORM RPC 端点。该模块继承 Odoo 的 `Home.web_client`，保留 Odoo 的认证、会话、CSRF、菜单与 ORM 端点，并在 `/web`、`/odoo` 与 `/scoped_app` 渐进式提供 Vue 外壳（包含 `/odoo/...` 深层链接与浏览器历史路由），作为可行性验证的见证物：凡 Vue 尚未实现的视图、客户端动作或外壳 surface，都会交还给 Odoo 原生 Web Client，而不是显示占位内容。原生 Odoo `HttpCase` 测试位于 `addons/webclient_vue/tests/`。真正的生产级外壳替换还必须保留运行时基座与扩展挂载点；本附加模块并不宣称达到该一致性门槛。详情、原生测试命令与已记录的边界见 **[docs/odoo-addon-deployment.md](./docs/odoo-addon-deployment.md)**。
+
+### 可选：独立运行 web-client app
+
+`apps/web-client` 也可以独立启动（用于本地开发、预览或前后端分离部署），通过 Vite 代理连接 Odoo 后端。该方式是可选的；部署 `webclient_vue` 时无需单独运行它。Vite 代理与配置方式见 **[QUICKSTART.md](./QUICKSTART.md)**。
 
 *关于连接真实 Odoo 数据库、运行 Vite 开发代理服务器以及打包资源的更多细节，请参阅 **[开发者快速开始指南](./QUICKSTART.md)**。*
 

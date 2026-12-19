@@ -207,6 +207,8 @@ We completely reject Odoo's legacy MVC pattern (Model -> Renderer -> Controller 
 
 ## 5. Deployment as a Native Odoo Addon Module
 
+**Recommended deployment topology:** install `webclient_vue` into the Odoo server so the compiled Vue shell is served from Odoo's own HTTP port and origin. `/web`, `/odoo`, `/scoped_app`, the built static bundle, session cookies, CSRF tokens, menus and ORM RPC all share the same origin; no separate Node/static server or additional port is required. Running the standalone `apps/web-client` app (for example the Vite dev server with proxy) is optional and intended for local development, preview or a decoupled frontend deployment.
+
 In production environments, the Compiled Web Client SPA can be packed and deployed directly as a native Odoo addon module. 
 
 ### A. Directory Structure

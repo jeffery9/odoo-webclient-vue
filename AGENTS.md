@@ -157,6 +157,11 @@ The prototype's SDK is anchored on **Semantic Compatibility** as a feasibility w
 authentication, CSRF, menus, actions and ORM routes. Build it with `npm run build:addon`
 and validate with `npm run check:addon`. See `docs/odoo-addon-deployment.md`.
 
+**Primary deployment topology:** install `webclient_vue` into Odoo so the Vue shell is
+served from Odoo's own HTTP port/origin (no separate app server or extra port; session,
+CSRF, menus and RPC are shared). Running the standalone `apps/web-client` app is optional
+and is intended for local development, preview or decoupled frontend deployments.
+
 In addon mode the Vue client reads `window.odoo.__session_info__` and `window.odoo.csrf_token`
 instead of showing the standalone login portal. An unauthenticated deep link redirects to
 Odoo's native `/web/login?redirect=...` and returns to the original Vue route after login.
