@@ -18,8 +18,9 @@ class WebClientVueShellTests(HttpCase):
         self.assertIn('data-odoo-webclient-vue="1"', html)
         self.assertIn('name="webclient-vue-addon" content="1"', html)
         self.assertIn("window.odooWebclientVue", html)
-        self.assertIn("odoo.define = function", html)
         self.assertIn("odoo.__session_info__ = ", html)
+        self.assertNotIn("odoo.define = function", html)
+        self.assertEqual(len(self._extract_runtime_assets(html)), 1, html)
         self.assertIn(
             '<link rel="manifest" href="/web/manifest.webmanifest" crossorigin="use-credentials"/>',
             html,
@@ -30,9 +31,15 @@ class WebClientVueShellTests(HttpCase):
         )
         self.assertIn('<meta name="theme-color" content="#71639e"/>', html)
         self.assertNotIn("o_webclient_vue_missing", html)
-        # The native OWL web client asset bundles must not be part of the shell.
-        self.assertNotIn("web.assets_web", html)
-        self.assertNotIn("web.assets_backend", html)
+        # Odoo's auto-mounting native Web Client bundle must not be part of the shell.
+        self.assertNotIn("web.assets_web.min.js", html)
+        self.assertNotIn("web.assets_backend.min.js", html)
+
+    def _extract_runtime_assets(self, html):
+        return re.findall(
+            r'<script[^>]+src="(/web/assets/[^"]*webclient_vue\.assets_runtime[^"]*)"',
+            html,
+        )
 
     def _extract_vue_assets(self, html):
         js_urls = re.findall(
@@ -57,6 +64,32 @@ class WebClientVueShellTests(HttpCase):
                 js_urls, css_urls = self._extract_vue_assets(response.text)
                 self.assertEqual(len(js_urls), 1, f"{path}: {js_urls}")
                 self.assertGreaterEqual(len(css_urls), 1, f"{path}: {css_urls}")
+
+    def test_shell_reuses_native_odoo_web_runtime_without_auto_boot(self):
+        """The shell loads Odoo's native runtime bundle minus the native mount entry."""
+        self.authenticate("admin", "admin")
+        html = self.url_open("/web").text
+        runtime_urls = self._extract_runtime_assets(html)
+        self.assertEqual(len(runtime_urls), 1, html)
+        response = self.url_open(runtime_urls[0])
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("javascript", response.headers.get("Content-Type", ""))
+        body = response.text
+        for module_name in (
+            "@odoo/owl",
+            "@web/core/registry",
+            "@web/env",
+            "@web/core/services",
+            "@web/core/user",
+            "@web/core/currency",
+        ):
+            self.assertRegex(
+                body,
+                r"odoo\.define\([\"']" + re.escape(module_name) + r"[\"']",
+                f"native runtime module {module_name} missing",
+            )
+        self.assertNotIn("startWebClient", body)
+        self.assertNotIn("mountComponent(Webclient, document.body", body)
 
     def test_progressive_native_shell_fallback(self):
         """Routes opted into Odoo (or missing a Vue implementation) use the native shell."""
@@ -137,6 +170,12 @@ class WebClientVueShellTests(HttpCase):
             (url for url in asset_urls if "webclient_vue.assets_custom" in url), None
         )
         self.assertIsNotNone(extension_url, f"no webclient_vue.assets_custom asset in {asset_urls}")
+        runtime_url = self._extract_runtime_assets(html)[0]
+        self.assertLess(
+            html.find(runtime_url),
+            html.find(extension_url),
+            "native runtime must load before the custom extension bundle",
+        )
         response = self.url_open(extension_url)
         self.assertEqual(response.status_code, 200)
         self.assertIn("__odooWebclientVueExtensionProbe", response.text)

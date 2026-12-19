@@ -36,31 +36,7 @@
                     }
                 };
             </script>
-            <script type="text/javascript">
-                // The Vue shell does not load Odoo's native asset loader. Odoo's asset
-                // pipeline wraps every published JS file in odoo.define(name, [], factory);
-                // execute those factories directly so addon extension scripts run.
-                if (typeof odoo !== "undefined" &amp;&amp; typeof odoo.define !== "function") {
-                    odoo.define = function (name, deps, factory) {
-                        if (typeof deps === "function") {
-                            factory = deps;
-                            deps = [];
-                        }
-                        if (typeof factory !== "function") {
-                            return;
-                        }
-                        try {
-                            factory(function (dependency) {
-                                throw new Error(
-                                    'Dependency "' + dependency + '" is not available in the Vue shell (' + name + ')'
-                                );
-                            });
-                        } catch (error) {
-                            console.error("[webclient_vue] Failed to execute extension asset: " + name, error);
-                        }
-                    };
-                }
-            </script>
+            <t t-call-assets="webclient_vue.assets_runtime" t-css="false"/>
             <t t-call-assets="webclient_vue.assets_custom"/>
             <t t-foreach="vue_asset_css or []" t-as="css_url">
                 <link rel="stylesheet" t-att-href="css_url"/>

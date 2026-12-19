@@ -2,9 +2,12 @@
  * Part of Odoo WebClient Vue. See LICENSE file for full copyright and licensing details.
  *
  * Reference addon: an Element Plus ElTour spotlight walkthrough registered
- * through the host `window.odooWebclientVue` bridge. The file is served as a
- * plain JavaScript asset in `webclient_vue.assets_custom`, so it must not use
- * bare `import` specifiers (the host does not ship a module loader for them).
+ * through the host `window.odooWebclientVue` bridge. The file is served in
+ * `webclient_vue.assets_custom` and executes as an Odoo module through the
+ * real native loader loaded by `webclient_vue.assets_runtime`. Because the
+ * Vue bridge is installed later by the Vue bundle, it queues through the
+ * inline `window.odooWebclientVue` bootstrap and registers after
+ * `WEB_CLIENT_READY`.
  */
 (function () {
     'use strict';

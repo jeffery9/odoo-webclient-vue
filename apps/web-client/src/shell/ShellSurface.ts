@@ -66,6 +66,15 @@ export const NativeFallbackNotice = defineComponent({
                 {
                   class: 'o_vue_native_fallback_link',
                   href: fallbackUrl.value,
+                  onClick: (event: MouseEvent) => {
+                    // The native Odoo router intercepts internal /odoo links;
+                    // stop it so this blocked-handoff link performs a full load.
+                    event.preventDefault();
+                    event.stopPropagation();
+                    if (typeof window !== 'undefined' && window.location) {
+                      window.location.assign(fallbackUrl.value);
+                    }
+                  },
                   style: 'font-size: 13px; color: #714B67; font-weight: 500;',
                 },
                 'Open in the native Odoo shell'

@@ -2,6 +2,7 @@ import { ref } from 'vue';
 import { RPCClient, SessionManager, OdooBusClient, SessionState } from '@odoo/sdk';
 import { showWarningDialog } from '@odoo/vue-runtime';
 import { getSavedConfig, saveConfig, isOdooAddonMode } from '../config.js';
+import { readNativeOdooSession } from '../odooRuntime.js';
 import { addNotification } from '../layout/notification.js';
 import { loadCompaniesFromSession } from './company.js';
 import { actionManager } from '../actionManager.js';
@@ -123,9 +124,13 @@ export const readOdooSessionInfo = (): { sessionInfo: Record<string, any> | null
     return { sessionInfo: null, csrfToken: null };
   }
   const odoo = window.odoo || {};
-  const info = odoo.__session_info__ && typeof odoo.__session_info__ === 'object'
+  const inlineInfo = odoo.__session_info__ && typeof odoo.__session_info__ === 'object'
     ? odoo.__session_info__
     : null;
+  // Odoo's native `@web/session` module consumes `odoo.__session_info__` at
+  // runtime load time; reuse that native module when the inline global is gone.
+  const nativeInfo = inlineInfo ? null : readNativeOdooSession();
+  const info = inlineInfo || (nativeInfo && Object.keys(nativeInfo).length > 0 ? nativeInfo : null);
   const csrfToken = typeof odoo.csrf_token === 'string' && odoo.csrf_token !== ''
     ? odoo.csrf_token
     : (typeof info?.csrf_token === 'string' ? info.csrf_token : null);
@@ -188,6 +193,7 @@ export const handleAddonAutoLogin = async (onSuccess: (client: RPCClient) => Pro
 
     addNotification('Successfully logged in using SSO session credentials.', 'success');
   } catch (err: any) {
+    console.error('[WebClient Vue] Failed to restore the Odoo addon session:', err);
     isAuthenticated.value = false;
     if (isOdooAddonMode() && typeof window !== 'undefined') {
       // Odoo owns authentication: without a session, go to Odoo's login page.

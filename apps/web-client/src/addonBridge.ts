@@ -34,6 +34,7 @@ import {
 } from '@odoo/vue-runtime';
 import { actionManager } from './actionManager.js';
 import { handoffToNativeOdoo } from './shell/nativeFallback.js';
+import { getOdooLoader, requireOdooModule } from './odooRuntime.js';
 
 /**
  * Shared Vue runtime helpers exposed to plain-JavaScript addon scripts.
@@ -128,7 +129,41 @@ function dispatchRegister(kind: RegistryKind, name: string, value: any, options?
   }
 }
 
-function createBridgeApi() {
+function createRuntimeApi(host: any) {
+  return {
+    /** True when the native Odoo module loader is loaded on the page. */
+    get available() {
+      return Boolean(getOdooLoader(host));
+    },
+    get loader() {
+      return getOdooLoader(host);
+    },
+    require: (moduleName: string) => requireOdooModule(moduleName, host),
+    has: (moduleName: string) => {
+      const loader: any = getOdooLoader(host);
+      if (loader?.modules?.has) return loader.modules.has(moduleName);
+      return requireOdooModule(moduleName, host) !== null;
+    },
+    /** Native `@odoo/owl` module exports. */
+    get owl() {
+      return requireOdooModule('@odoo/owl', host);
+    },
+    /** Native `@web/core/registry` module exports (including `registry`). */
+    get registry() {
+      return requireOdooModule('@web/core/registry', host);
+    },
+    /** Native `@web/env` module exports (`makeEnv`, `mountComponent`, ...). */
+    get env() {
+      return requireOdooModule('@web/env', host);
+    },
+    /** Native `@web/session` module exports. */
+    get session() {
+      return requireOdooModule('@web/session', host);
+    },
+  };
+}
+
+function createBridgeApi(host: any) {
   const onRegister: RegisterFn = (kind, name, value, options) => {
     dispatchRegister(kind, name, value, options);
   };
@@ -137,6 +172,7 @@ function createBridgeApi() {
     version: '20.0.1.0.0',
     _ready: true,
     vue: vueKit,
+    runtime: createRuntimeApi(host),
     register: onRegister,
     registerField: (name: string, component: any, options?: any) => dispatchRegister('field', name, component, options),
     registerView: (name: string, value: any, options?: any) => dispatchRegister('view', name, value, options),
@@ -188,7 +224,7 @@ export type OdooWebclientVueBridge = ReturnType<typeof createBridgeApi> & {
 export function installAddonBridge(target?: any): OdooWebclientVueBridge {
   const host = target || (typeof window !== 'undefined' ? window : {});
   const existing = host.odooWebclientVue || {};
-  const api = createBridgeApi();
+  const api = createBridgeApi(host);
   const bridge: OdooWebclientVueBridge = { ...existing, ...api };
 
   // Flush registrations queued by the inline shell bootstrap script.

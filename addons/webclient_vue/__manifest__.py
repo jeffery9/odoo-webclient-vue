@@ -29,11 +29,21 @@ Odoo Web Client immediately.
         "views/webclient_shell.xml",
     ],
     "assets": {
+        # Native Odoo Web Client runtime bundle: OWL, core registry, env,
+        # services, QWeb compiler, ORM plugin, view/field classes and the
+        # extensions installed by other addons. The native auto-mount entry
+        # points are removed so the Vue shell remains the only mounted shell
+        # while depending on Odoo's runtime modules with their real identities.
+        "webclient_vue.assets_runtime": [
+            ("include", "web.assets_web"),
+            ("remove", "web/static/src/main.js"),
+            ("remove", "web/static/src/start.js"),
+        ],
         # Publication channel for Vue-side client extensions shipped by other
-        # addons. The Vue shell itself is served as static assets, not through
-        # Odoo's OWL asset pipeline; scripts added to this bundle can call
-        # ``window.odooWebclientVue`` to register fields, actions, views, widgets
-        # and bus/action handlers.
+        # addons. The Vue shell is served as static assets; scripts added to
+        # this bundle execute through Odoo's real module loader and can call
+        # ``window.odooWebclientVue`` to register fields, actions, views,
+        # widgets and bus/action handlers.
         "webclient_vue.assets_custom": [],
     },
     "installable": True,

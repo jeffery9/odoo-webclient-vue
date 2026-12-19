@@ -66,11 +66,27 @@ other Odoo containers or local databases.
   Redirects (unauthenticated -> `/web/login`, access errors) are returned by
   `super()` and pass through unchanged.
 - The Vue shell calls `web.layout`, adds `odoo.__session_info__` from Odoo's
-  `session_info`, loads the hashed Vite JS/CSS from the module's static path,
-  and mounts `<div id="app" data-odoo-webclient-vue="1">`. Odoo's `web.layout`
-  already provides `odoo.csrf_token`. The head keeps the native PWA metadata
-  Odoo tests expect (`manifest`, `apple-touch-icon`, `theme-color`) and defines
+  `session_info`, loads Odoo's native web runtime and the hashed Vite JS/CSS
+  from the module's static path, and mounts
+  `<div id="app" data-odoo-webclient-vue="1">`. Odoo's `web.layout` already
+  provides `odoo.csrf_token`. The head keeps the native PWA metadata Odoo tests
+  expect (`manifest`, `apple-touch-icon`, `theme-color`) and defines
   `odoo.reloadMenus` / `odoo.loadMenusPromise` like `web.webclient_bootstrap`.
+- The manifest declares `webclient_vue.assets_runtime` as
+  `('include', 'web.assets_web')` with `web/static/src/main.js` and
+  `web/static/src/start.js` removed. The shell therefore loads Odoo's real
+  module loader and runtime modules — `@odoo/owl`, `@web/core/registry`,
+  `@web/env`, services, QWeb templates, ORM relational model and installed
+  view/field classes — with their real identities, but without auto-mounting
+  the native Web Client. `webclient_vue.assets_custom` runs after it through
+  the same loader, and the Vue module script runs last.
+- `window.odooWebclientVue.runtime` (mirrored at
+  `window.odoo.webclientVue.runtime`) exposes the loaded native runtime:
+  `available`, `loader`, `require`, `has`, `owl`, `registry`, `env` and
+  `session`. Native modules own their data as usual: `@web/session` consumes
+  `odoo.__session_info__` and `@web/core/user` / `@web/core/currency` move
+  user and currency fields out of it, so the Vue shell reconstructs the
+  session it needs from those native exports.
 - Global UI styles live in `apps/web-client/src/styles.css` and Font Awesome is
   bundled from the `font-awesome` npm package, so the compiled CSS contains the
   full application look (not only Element Plus) with no CDN dependency.
@@ -82,10 +98,12 @@ other Odoo containers or local databases.
 
 On the browser side (`apps/web-client`), addon mode is detected from the shell
 meta tag / mount attribute / Odoo paths. `handleAddonAutoLogin` hydrates the
-session store from `window.odoo.__session_info__` (`uid`, `name`, `db`,
-`user_companies`, `currencies`, `user_context`, `home_action_id`) and
-`window.odoo.csrf_token`, without showing the standalone login portal. Logout
-calls `/web/session/destroy` and redirects to `/web/login`.
+session store from `window.odoo.__session_info__` or, once the native runtime
+has consumed it, from `@web/session` plus `@web/core/user` and
+`@web/core/currency` (`uid`, `name`, `db`, `user_companies`, `currencies`,
+`user_context`, `home_action_id`) and `window.odoo.csrf_token`, without showing
+the standalone login portal. Logout calls `/web/session/destroy` and redirects
+to `/web/login`.
 
 ## Progressive shell takeover
 
@@ -193,18 +211,32 @@ window.odooWebclientVue.action.registerActionHandler('my.action.type', function 
 ```
 
 After startup `window.odooWebclientVue` (also mirrored at
-`window.odoo.webclientVue`) exposes the registries, `dialogService`, closed-set
-bus helpers (`emitBusEvent`, `subscribeBusEvents`), the action service
-(`doAction`, `doActionButton`, `loadAction`, handler registration), the
+`window.odoo.webclientVue`) exposes the registries, `runtime`, `dialogService`,
+closed-set bus helpers (`emitBusEvent`, `subscribeBusEvents`), the action
+service (`doAction`, `doActionButton`, `loadAction`, handler registration), the
 progressive shell surface service (`shell` / `registerShellSurface`) and a
 shared `vue` helper surface: `h`, `defineComponent`, `ref`, `reactive`,
 `computed`, `watch`, `watchEffect`, `onMounted`, `onBeforeUnmount`, `onUpdated`,
 `nextTick`, `resolveComponent`, `provide` and `inject`. These are the host's
 single Vue instance, so plain-JavaScript addon scripts can author Vue
-components without a second Vue runtime or bare `import` specifiers. Because
-custom assets load before the Vue bundle, a script that needs the runtime must
-queue a `WEB_CLIENT_READY` handler first and build/register its component
-inside it.
+components without a second Vue runtime. Because custom assets load before the
+Vue bundle, a script that needs the Vue bridge must queue a `WEB_CLIENT_READY`
+handler first and build/register its component inside it. Odoo runtime
+extensions do not need that queue: they can use standard Odoo module imports
+against the already-loaded native runtime, for example:
+
+```js
+// my_addon/static/src/webclient_vue_native_ext.js
+import { registry } from "@web/core/registry";
+import { Component } from "@odoo/owl";
+
+// Both resolve to Odoo's loaded native runtime and keep module identity stable.
+registry.category("actions").add("my.native_action", MyOwlAction, { sequence: 30 });
+```
+
+Such a native registration is not mounted by Vue renderers; when a route has no
+Vue implementation the shell hands off to the native Web Client, which mounts
+the native runtime normally.
 
 Progressive replacement from an addon:
 
@@ -255,19 +287,25 @@ downstream implementers.
 
 ### Asset order and bootstrap
 
-1. `addons/webclient_vue/__manifest__.py` reserves an empty
-   `webclient_vue.assets_custom` bundle.
-2. `addons/webclient_vue/views/webclient_shell.xml` defines an inline
-   `window.odooWebclientVue` bootstrap with `_queue`, `register` and
-   `onBusEvent`, plus a tiny `odoo.define` shim, then renders the custom bundle
-   with `t-call-assets` **before** the Vue module script. Odoo's asset pipeline
-   wraps every published JS file in `odoo.define(name, [], factory)`; the shim
-   invokes those factories with a throwing `require` so plain-JS extension
-   scripts execute without the native Odoo asset loader. Extension scripts must
-   therefore not `require()` Odoo AMD modules or OWL assets.
-3. `apps/web-client/src/addonBridge.ts:121` installs the real bridge once the
-   Vue bundle executes, flushes queued registrations into the registries, and
-   mirrors the API to `window.odoo.webclientVue`.
+1. `addons/webclient_vue/__manifest__.py` reserves the empty
+   `webclient_vue.assets_custom` channel and defines
+   `webclient_vue.assets_runtime` as `web.assets_web` without its `main.js` /
+   `start.js` auto-boot entry points.
+2. `addons/webclient_vue/views/webclient_shell.xml` defines the small inline
+   `window.odooWebclientVue` queue bootstrap (`_queue`, `register`,
+   `onBusEvent`) used before the Vue bundle executes, then renders
+   `webclient_vue.assets_runtime` (JS only), then
+   `webclient_vue.assets_custom`, then the Vue module script. The runtime
+   bundle installs Odoo's real `odoo.define` / `odoo.loader`, so extension
+   scripts run as ordinary Odoo modules: they may use Odoo ESM imports (for
+   example `import { registry } from "@web/core/registry"` or
+   `import { Component } from "@odoo/owl"`) or `require(...)` and keep their
+   standard dependency resolution. A script that needs the Vue bridge before
+   it is ready can still queue a `WEB_CLIENT_READY` listener or registrations
+   through the inline bootstrap.
+3. `apps/web-client/src/addonBridge.ts` installs the real bridge once the
+   Vue bundle executes, flushes queued registrations into the Vue registries,
+   exposes `runtime`, and mirrors the API to `window.odoo.webclientVue`.
 
 ### Registry surface
 
@@ -287,6 +325,14 @@ Options `{ sequence, force }` pass through to `Registry.add`
 other addons import or patch. `onBusEvent`, `subscribeBusEvents`,
 `emitBusEvent`, `dialogService` and the `action` service complete the runtime
 surface; all data access stays on standard Odoo RPC/ORM endpoints.
+
+`window.odooWebclientVue.runtime` (mirrored on
+`window.odoo.webclientVue.runtime`) exposes the native Odoo web runtime loaded
+by the shell: `available`, `loader`, `require(moduleName)`, `has(moduleName)`,
+and the `@odoo/owl`, `@web/core/registry`, `@web/env` and `@web/session`
+module exports as `owl`, `registry`, `env` and `session`. Extension scripts
+can use these directly or via Odoo's normal `require`/ESM import path without
+creating a second registry or OWL identity.
 
 ### Component contract
 
@@ -319,18 +365,25 @@ Odoo's descriptor/props contract instead of inventing a second UI contract.
 
 ### Verification path
 
-- `scripts/check-addon.py` checks the custom asset channel, shell bootstrap
-  hooks and the progressive fallback contract in the controller.
+- `scripts/check-addon.py` checks the custom asset channel, the native
+  runtime bundle declaration (`web.assets_web` with `main.js` / `start.js`
+  removed), the runtime-before-custom-before-Vue script order in the shell
+  template and the progressive fallback contract in the controller.
 - `addons/webclient_vue/tests/test_webclient_vue.py` verifies that a fixture
-  published through `webclient_vue.assets_custom` is served, that the default
-  response carries `X-WebClient-Shell: vue`, that `?webclient=odoo` returns
-  native Odoo assets with `X-WebClient-Shell: odoo`, and that a missing bundle
-  falls back to the native shell.
-- `apps/web-client/tests/webclient.test.ts:402` covers queue flushing and direct
-  bridge registration; `apps/web-client/tests/vueUxDemoAddon.test.ts` verifies
-  the shared `vue` helper surface and that `spotlight_tour.js` registers its
-  client action after `WEB_CLIENT_READY`; `apps/web-client/tests/progressiveShell.test.ts`
-  covers the shell surface registry, core-surface gate, view/action resolution,
+  published through `webclient_vue.assets_custom` is served after the native
+  runtime bundle, that the runtime bundle defines `@odoo/owl`,
+  `@web/core/registry`, `@web/env`, `@web/core/services`, `@web/core/user` and
+  `@web/core/currency` without the `main.js`/`start.js` auto-boot code, that
+  the default response carries `X-WebClient-Shell: vue`, that
+  `?webclient=odoo` returns native Odoo assets with `X-WebClient-Shell: odoo`,
+  and that a missing bundle falls back to the native shell.
+- `apps/web-client/tests/webclient.test.ts` covers queue flushing, direct
+  bridge registration, the bridge `runtime` accessors and reconstructing the
+  session from `@web/session` / `@web/core/user` / `@web/core/currency`;
+  `apps/web-client/tests/vueUxDemoAddon.test.ts` verifies the shared `vue`
+  helper surface and that `spotlight_tour.js` registers its client action after
+  `WEB_CLIENT_READY`; `apps/web-client/tests/progressiveShell.test.ts` covers
+  the shell surface registry, core-surface gate, view/action resolution,
   native fallback URLs, loop guard and `ShellSurface` rendering.
 - For visible component changes, use a visible Chrome for Testing run with
   temporary `ir.asset` / view / action fixtures, then delete the fixtures.
@@ -409,10 +462,24 @@ Verified against a real Odoo 20.0 instance and browser (Playwright Chromium):
   `X-WebClient-Shell: odoo`.
 - Module installs cleanly; `/web`, `/odoo`, `/odoo/action-67`, `/odoo/action-67/2`,
   `/odoo/res.users`, `/scoped_app/action-67` and legacy `/web#action=...` all
-  render the Vue shell; after login the page requests only
-  `/webclient_vue/static/webclient/` assets (no `/web/assets/web.assets_web`
-  native webclient assets) and RPCs (`load_menus`, `translations`,
-  `action/load`, `call_kw`) all return 200.
+  render the Vue shell; after login the page requests the Vue module bundle
+  from `/webclient_vue/static/webclient/`, the native runtime bundle
+  `/web/assets/<hash>/webclient_vue.assets_runtime.min.js` (OWL, registry, env
+  and the installed addon modules, without the `main.js`/`start.js` auto-boot
+  entry), the custom extension bundle, and RPCs (`load_menus`, `translations`,
+  `action/load`, `call_kw`) all return 200. The full native
+  `web.assets_web.min.js` boot bundle is not loaded by the Vue shell.
+- Native runtime reuse verified in the browser: the shell exposes the real
+  `odoo.loader` (811 started modules on the demo database), global OWL identity
+  `@odoo/owl`, `@web/core/registry` (9 views, 112 fields, 49 services, 10
+  actions), `@web/env` (`makeEnv`/`mountComponent` with removed-key guards),
+  `@web/core/user`, `@web/core/currency`, `@web/core/templates`,
+  `@web/core/utils/patch` and `@web/model/relational_model/relational_model`;
+  `window.odooWebclientVue.runtime` mirrors these identities;
+  `webclient_vue.assets_custom` scripts execute through the real loader; the
+  Vue navbar/actions/menus still hydrate from native session data with zero
+  console errors and no failed requests; native `?webclient=odoo` still boots
+  the native Web Client normally.
 - Browser flow verified: native login redirect -> Home Menu -> real menu tree
   from `load_menus` (Apps, Settings; Settings contains General Settings and
   Users & Companies -> Users / Companies) -> selecting menus updates the
@@ -477,18 +544,20 @@ Verified against a real Odoo 20.0 instance and browser (Playwright Chromium):
   produces facet chips plus `type like invoice` and `create_date` range
   domains. Teleported select popovers are excluded from outside-click closing
   so their options remain clickable.
-- 296 automated unit tests pass across `@odoo/sdk` (76), `@odoo/vue-runtime`
-  (162) and `web-client` (58).
+- 300 automated unit tests pass across `@odoo/sdk` (76), `@odoo/vue-runtime`
+  (162) and `web-client` (62).
 
 Feasibility prototype boundaries (not a shell-conformance claim):
 
-- Vue-native renderers/field widgets replace Odoo view/field rendering in this
-  prototype. That makes it a useful contract witness, but it does **not**
-  satisfy substrate/mount fidelity: native OWL components, registry
-  keys, patch targets and Odoo view/field class identities are not preserved as
-  the runtime a production shell must depend on. Downstream implementation must
-  restore that substrate rather than ship these Vue renderers as drop-in
-  replacements.
+- The shell loads Odoo's native web runtime identity-stable (OWL, registry,
+  env, patch, services, QWeb compiler, ORM plugin and view/field modules) with
+  only the native auto-mount entry removed, but Vue-native renderers/field
+  widgets still replace Odoo view/field rendering in this prototype. That makes
+  it a useful contract witness, but it does **not** satisfy mount fidelity:
+  patches, `t-inherit` templates and widgets registered against native OWL
+  view/field classes are not the classes mounted by the Vue renderers.
+  Downstream implementation must preserve the substrate and mount contracts
+  rather than ship these Vue renderers as drop-in replacements.
 - Concretely, OWL patches, `t-inherit` templates and business widgets from
   other Odoo addons are not mounted directly. Implemented widgets include `char`,
   `text`, `html`, numeric/monetary/percentage, `boolean`/`boolean_toggle`,
