@@ -1,6 +1,7 @@
-import { defineComponent, h, ref, computed, onMounted } from 'vue';
+import { defineComponent, h, ref, computed, onMounted, getCurrentInstance } from 'vue';
 import { ElSelect, ElOption } from 'element-plus';
 import { TAG_COLORS } from './tagColors.js';
+import { relationSearchRead } from '../composables/relationRpc.js';
 
 export const FieldTag = defineComponent({
   props: {
@@ -25,22 +26,17 @@ export const FieldTag = defineComponent({
     });
 
     const search = async (q: string) => {
-      const session = props.record?.model?.session;
-      if (session?.rpc) {
+      const hasRpc = props.record?.model?.session?.rpc || props.record?.rpcClient || props.record?.client || props.record?.model?.sdk?.rpc;
+      if (hasRpc) {
         isLoading.value = true;
         try {
           const relationModel = props.relation || 'res.partner.category';
-          const res = await session.rpc({
-            model: relationModel,
-            method: 'search_read',
-            args: [[['name', 'ilike', q]], ['name', 'display_name']]
-          });
-          if (Array.isArray(res)) {
-            tagSuggestions.value = res.map((r: any) => ({
-              id: r.id,
-              display_name: r.display_name || r.name || ''
-            }));
-          }
+          const domain = q ? [['name', 'ilike', q]] : [];
+          const res = await relationSearchRead(props.record, relationModel, domain, ['name', 'display_name'], 20, {});
+          tagSuggestions.value = res.map((r: any) => ({
+            id: r.id,
+            display_name: r.display_name || r.name || ''
+          }));
         } catch (e) {
           // fallback silently for standalone runs
         } finally {
@@ -54,9 +50,11 @@ export const FieldTag = defineComponent({
       return TAG_COLORS[id % TAG_COLORS.length];
     };
 
-    onMounted(() => {
-      search('');
-    });
+    if (getCurrentInstance()) {
+      onMounted(() => {
+        search('');
+      });
+    }
 
     return () => {
       if (props.readonly) {

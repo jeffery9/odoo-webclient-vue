@@ -276,7 +276,7 @@ describe('Odoo WebClient Dynamic Boot & TDD Metadrive Pipeline', () => {
     ]);
   });
 
-  test('should reactive-filter records locally based on active searchPanelDomain using core Domain evaluation engine', () => {
+  test('should expose the server-filtered partnerRecords through filteredRecords without local re-filtering', () => {
     // Clear state
     partnerRecords.splice(0, partnerRecords.length);
     searchPanelDomain.value = [];
@@ -287,14 +287,13 @@ describe('Odoo WebClient Dynamic Boot & TDD Metadrive Pipeline', () => {
       new RecordProxy('res.partner', { id: 11, name: 'Mitchell Admin', active: true })
     );
 
-    // Initial unfiltered expectation
+    // Initial expectation
     expect(filteredRecords.value.length).toBe(2);
 
-    // Active domain search trigger
+    // Domain state changes are applied server-side by refreshRecords/executeAction;
+    // filteredRecords must not drop rows whose domain field is not in the selected columns.
     searchPanelDomain.value = [['name', '=', 'Marc Demo']];
-
-    // Assert records are filtered locally via core Domain AST engine
-    expect(filteredRecords.value.length).toBe(1);
+    expect(filteredRecords.value.length).toBe(2);
     expect(filteredRecords.value[0].get('name')).toBe('Marc Demo');
 
     // Restore state
@@ -336,6 +335,100 @@ describe('Odoo WebClient Dynamic Boot & TDD Metadrive Pipeline', () => {
 });
 
 import { resolveDefaultViewType } from '../src/workspace/actions.js';
+import { detectOdooAddonMode } from '../src/config.js';
+import { extractAddonSessionState } from '../src/auth/state.js';
+import { installAddonBridge } from '../src/addonBridge.js';
+import { componentRegistry, actionRegistry } from '@odoo/vue-runtime';
+
+describe('Odoo Addon Deployment Mode Detection', () => {
+  test('detects addon mode through shell markers, asset prefix and Odoo paths', () => {
+    expect(detectOdooAddonMode('/web', null)).toBe(true);
+    expect(detectOdooAddonMode('/odoo', null)).toBe(true);
+    expect(detectOdooAddonMode('/odoo/action-123', null)).toBe(true);
+    expect(detectOdooAddonMode('/scoped_app/contacts', null)).toBe(true);
+    expect(detectOdooAddonMode('/webclient_vue/static/webclient/index.html', null)).toBe(true);
+    expect(detectOdooAddonMode('/my_addon/static/src/index.html', null)).toBe(true);
+    expect(detectOdooAddonMode('/', null)).toBe(false);
+    expect(detectOdooAddonMode('/', {
+      querySelector: (selector: string) => selector === 'meta[name="webclient-vue-addon"]' ? {} : null,
+    })).toBe(true);
+    expect(detectOdooAddonMode('/', {
+      querySelector: (selector: string) => selector === '#app[data-odoo-webclient-vue]' ? {} : null,
+    })).toBe(true);
+  });
+
+  test('extracts Odoo session_info into SessionState for addon auto-login', () => {
+    const state = extractAddonSessionState({
+      uid: 2,
+      name: 'Mitchell Admin',
+      username: 'admin',
+      db: 'prod',
+      user_context: { lang: 'en_US', tz: 'UTC' },
+      currencies: { 1: { symbol: '€' } },
+      home_action_id: 99,
+      user_companies: {
+        current_company: 2,
+        allowed_companies: {
+          1: { id: 1, name: 'HQ' },
+          2: { id: 2, name: 'Branch' },
+        },
+      },
+    }, 'csrf-token');
+
+    expect(state.uid).toBe(2);
+    expect(state.name).toBe('Mitchell Admin');
+    expect(state.username).toBe('admin');
+    expect(state.db).toBe('prod');
+    expect(state.companyId).toBe(2);
+    expect(state.csrfToken).toBe('csrf-token');
+    expect(state.userCompanies).toEqual({
+      1: { id: 1, name: 'HQ' },
+      2: { id: 2, name: 'Branch' },
+    });
+    expect(state.userContext).toEqual({ lang: 'en_US', tz: 'UTC' });
+    expect(state.homeActionId).toBe(99);
+
+    // Legacy current_company tuple form remains supported.
+    const legacy = extractAddonSessionState({
+      uid: 1,
+      company_id: 3,
+      user_companies: { current_company: [3, 'Legacy'], allowed_companies: {} },
+    }, null);
+    expect(legacy.companyId).toBe(3);
+    expect(legacy.csrfToken).toBeNull();
+    expect(extractAddonSessionState(null, null)).toEqual({});
+  });
+
+  test('installs the addon extension bridge and flushes queued registrations', () => {
+    const FieldMock = { name: 'AddonField' };
+    const ActionMock = { name: 'AddonAction' };
+    const host: any = {
+      odoo: {},
+      odooWebclientVue: {
+        _ready: false,
+        _queue: [
+          { kind: 'register', args: ['field', 'addon_custom_field', FieldMock, { sequence: 5 }] },
+          { kind: 'register', args: ['action', 'addon.custom_action', ActionMock] },
+        ],
+      },
+    };
+    const bridge = installAddonBridge(host);
+    expect(bridge._ready).toBe(true);
+    expect(host.odoo.webclientVue).toBe(bridge);
+    expect(componentRegistry.has('addon_custom_field')).toBe(true);
+    expect(componentRegistry.get('addon_custom_field')).toBe(FieldMock);
+    expect(actionRegistry.has('addon.custom_action')).toBe(true);
+    expect(actionRegistry.get('addon.custom_action')).toBe(ActionMock);
+    expect(typeof bridge.registerField).toBe('function');
+    expect(typeof bridge.action.doAction).toBe('function');
+
+    bridge.registerField('addon_direct_field', FieldMock);
+    expect(componentRegistry.has('addon_direct_field')).toBe(true);
+    componentRegistry.remove('addon_custom_field');
+    componentRegistry.remove('addon_direct_field');
+    actionRegistry.remove('addon.custom_action');
+  });
+});
 
 describe('Odoo Action Dynamic Default View Resolution', () => {
   test('should resolve default active view type from view_mode string', () => {
@@ -388,3 +481,51 @@ describe('Odoo Vue Community Datepicker Adapter Integration', () => {
     expect(vnode.props.enableTimePicker).toBe(false);
   });
 });
+
+import { selectedRecord, activeViewType, isDockOpen, activeDockTab } from '../src/workspace/state.js';
+import { focusActivityRecord } from '../src/workspace/actions.js';
+
+describe('Odoo Systray Activities Routing Suite', () => {
+  test('focusActivityRecord updates active view, selected record, and collaboration dock', async () => {
+    const mockActivity = { res_model: 'res.partner', res_id: 42 };
+    const mockClient = {} as any;
+    
+    await focusActivityRecord(mockActivity, mockClient);
+    expect(selectedRecord.value?.id).toBe(42);
+    expect(selectedRecord.value?.modelName).toBe('res.partner');
+    expect(activeViewType.value).toBe('form');
+    expect(isDockOpen.value).toBe(true);
+    expect(activeDockTab.value).toBe('context');
+  });
+});
+
+import { ControlPanel } from '../src/layout/ControlPanel.js';
+import { OdooCogMenu } from '@odoo/vue-runtime';
+
+describe('Odoo COG Dropdown Settings Context Actions Suite', () => {
+  test('should render COG gear button in form readonly mode with active record', () => {
+    const mockRecord = new RecordProxy('res.partner', { id: 42, active: true, name: 'Partner 42' });
+    const cpInstance = ControlPanel as any;
+    const renderFn = cpInstance.setup({
+      activeViewType: 'form',
+      selectedRecord: mockRecord,
+      readonlyMode: true,
+      onDuplicateRecord: vi.fn(),
+      onArchiveRecord: vi.fn(),
+      onDeleteRecord: vi.fn()
+    }, {});
+
+    const vnode = renderFn();
+    const leftSection = vnode.children[0];
+    const buttonsDiv = leftSection.children[1].children[0];
+    const buttons = buttonsDiv.children;
+    
+    expect(buttons[0].children).toBe('Edit');
+    expect(buttons[1].children).toBe('Back to List');
+    
+    const cogDropdown = buttons[2];
+    expect(cogDropdown.type.name).toBe('OdooCogMenu');
+    expect(cogDropdown.props.record).toBe(mockRecord);
+  });
+});
+

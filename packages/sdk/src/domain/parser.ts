@@ -199,7 +199,12 @@ export class Domain {
       const sanitized = resultStr
         .replace(/\bTrue\b/g, 'true')
         .replace(/\bFalse\b/g, 'false')
-        .replace(/\bNone\b/g, 'null');
+        .replace(/\bNone\b/g, 'null')
+        .replace(/\ballowed_company_ids\b/g, '"allowed_company_ids"')
+        .replace(/\bcurrent_company_id\b/g, '"current_company_id"')
+        .replace(/\bactive_ids\b/g, '"active_ids"')
+        .replace(/\bactive_id\b/g, '"active_id"')
+        .replace(/\buid\b/g, '"uid"');
 
       return JSON.parse(sanitized);
     } catch (e) {

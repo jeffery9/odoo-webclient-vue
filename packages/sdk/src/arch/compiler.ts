@@ -17,21 +17,21 @@ export class ArchCompiler {
 
     const rootObj = parsed.find((node: any) => {
       const keys = Object.keys(node);
-      return keys.length > 0 && !keys.includes('#text');
+      return keys.some(k => k !== '#text' && k !== ':@');
     });
 
     if (!rootObj) {
       throw new Error('No root tag found in view definition');
     }
 
-    const rootTag = Object.keys(rootObj).find(k => k !== ':@')!;
+    const rootTag = Object.keys(rootObj).find(k => k !== ':@' && k !== '#text')!;
     return this.transformNode(rootTag, rootObj[rootTag], rootObj[':@']);
   }
 
   private static transformNode(tag: string, children: any[], rawAttrs: Record<string, any> = {}): any {
     const attrs: Record<string, string> = {};
 
-    for (const [key, val] of Object.entries(rawAttrs)) {
+    for (const [key, val] of Object.entries(rawAttrs || {})) {
       attrs[key] = String(val);
     }
 
@@ -44,27 +44,32 @@ export class ArchCompiler {
       node.modifiers = Modifier.compile(attrs as any);
     }
 
-    if (tag === 't') {
-      for (const [key, val] of Object.entries(attrs)) {
-        if (key === 't-if') {
-          node.type = 'if';
-          node.expr = val;
-        } else if (key === 't-foreach') {
-          node.type = 'foreach';
-          node.expr = val;
-        } else if (key === 't-as') {
-          node.as = val;
-        }
-      }
+    if (attrs['t-if'] !== undefined) {
+      node.type = 'if';
+      node.expr = attrs['t-if'];
+    }
+    if (attrs['t-foreach'] !== undefined) {
+      node.type = 'foreach';
+      node.expr = attrs['t-foreach'];
+      if (attrs['t-as']) node.as = attrs['t-as'];
     }
 
     if (Array.isArray(children) && children.length > 0) {
       const mappedChildren: any[] = [];
 
       for (const childObj of children) {
+        if (!childObj || typeof childObj !== 'object') continue;
+
+        if (Object.prototype.hasOwnProperty.call(childObj, '#text')) {
+          const text = String(childObj['#text']);
+          if (text.trim() !== '') {
+            mappedChildren.push({ type: 'text', text });
+          }
+          continue;
+        }
+
         const childKeys = Object.keys(childObj);
         const childTag = childKeys.find(k => k !== ':@' && k !== '#text');
-
         if (childTag) {
           const childNode = this.transformNode(childTag, childObj[childTag], childObj[':@']);
           mappedChildren.push(childNode);

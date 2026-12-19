@@ -1,4 +1,5 @@
 import { componentRegistry } from '../registry.js';
+import { OdooNotebook } from '../components/OdooNotebook.js';
 import { FieldChar } from './FieldChar.js';
 import { FieldText } from './FieldText.js';
 import { FieldHtml } from './FieldHtml.js';
@@ -21,6 +22,31 @@ import { FieldHandle } from './FieldHandle.js';
 import { FieldTag } from './FieldTag.js';
 import { FieldAvatar } from './FieldAvatar.js';
 import { FieldIcon } from './FieldIcon.js';
+import { FieldImageUrl } from './FieldImageUrl.js';
+import { FieldContactImage } from './FieldContactImage.js';
+import { FieldColor } from './FieldColor.js';
+import { FieldBadgesSelection, FieldBadgesMany2one } from './FieldBadges.js';
+import { FieldIframeWrapper } from './FieldIframeWrapper.js';
+import { FieldBooleanToggle, FieldRadio, FieldPassword, FieldCode, FieldColorPicker, FieldLabelSelection } from './FieldCommon.js';
+import { FieldCopyClipboardButton, FieldCopyClipboardField } from './FieldCopyClipboard.js';
+import { OdooDomainEditor } from '../components/OdooDomainEditor.js';
+import { FieldAdditionalIdentifiersButton, FieldAdditionalIdentifiersList } from './FieldAdditionalIdentifiers.js';
+import { FieldContactStatistics } from './FieldContactStatistics.js';
+import { FieldReference, FieldMany2OneReferenceInteger } from './FieldReference.js';
+import { FieldResUserGroupIds } from './FieldResUserGroupIds.js';
+import { FieldMany2OneAvatar, FieldMany2ManyAvatar } from './FieldMany2OneAvatar.js';
+import {
+  FieldFloatTime,
+  FieldRelativeDate,
+  FieldBooleanFavorite,
+  FieldMany2ManyCheckboxes,
+  FieldTimezoneMismatch,
+  FieldUpgradeBoolean,
+  FieldTourStartWidget,
+  FieldProfilingQwebView
+} from './FieldTimeCompat.js';
+import { FieldProperties, FieldPropertySelection } from './FieldProperties.js';
+import { FieldFieldSelector } from './FieldFieldSelector.js';
 
 export * from './FieldChar.js';
 export * from './FieldText.js';
@@ -44,8 +70,25 @@ export * from './FieldHandle.js';
 export * from './FieldTag.js';
 export * from './FieldAvatar.js';
 export * from './FieldIcon.js';
+export * from './FieldImageUrl.js';
+export * from './FieldContactImage.js';
+export * from './FieldColor.js';
+export * from './FieldBadges.js';
+export * from './FieldIframeWrapper.js';
+export * from './FieldCommon.js';
+export * from './FieldCopyClipboard.js';
+export * from './FieldAdditionalIdentifiers.js';
+export * from './FieldContactStatistics.js';
+export * from './FieldReference.js';
+export * from './FieldResUserGroupIds.js';
+export * from './FieldMany2OneAvatar.js';
+export * from './FieldTimeCompat.js';
+export * from './FieldProperties.js';
+export * from './FieldFieldSelector.js';
+export * from './relationValue.js';
 
 export function registerCoreComponents() {
+  componentRegistry.add('notebook', OdooNotebook);
   componentRegistry.add('char', FieldChar);
   componentRegistry.add('text', FieldText);
   componentRegistry.add('html', FieldHtml);
@@ -54,6 +97,7 @@ export function registerCoreComponents() {
   componentRegistry.add('monetary', FieldMonetary);
   componentRegistry.add('boolean', FieldBoolean);
   componentRegistry.add('selection', FieldSelection);
+  componentRegistry.add('filterable_selection', FieldSelection);
   componentRegistry.add('date', FieldDate);
   componentRegistry.add('datetime', FieldDatetime);
   componentRegistry.add('many2one', FieldMany2one);
@@ -70,8 +114,49 @@ export function registerCoreComponents() {
   componentRegistry.add('avatar', FieldAvatar);
   componentRegistry.add('tag', FieldTag);
   componentRegistry.add('many2many_tags', FieldTag);
+  componentRegistry.add('many2many_tags_avatar', FieldTag);
   componentRegistry.add('percentage', FieldPercentage);
   componentRegistry.add('statusbar', FieldStatusbar);
   componentRegistry.add('font_awesome', FieldIcon);
   componentRegistry.add('icon', FieldIcon);
+  componentRegistry.add('domain_editor', OdooDomainEditor);
+  componentRegistry.add('image_url', FieldImageUrl);
+  componentRegistry.add('contact_image', FieldContactImage);
+  componentRegistry.add('color', FieldColor);
+  componentRegistry.add('badges_selection', FieldBadgesSelection);
+  componentRegistry.add('badges_many2one', FieldBadgesMany2one);
+  componentRegistry.add('iframe_wrapper', FieldIframeWrapper);
+  componentRegistry.add('boolean_toggle', FieldBooleanToggle);
+  componentRegistry.add('radio', FieldRadio);
+  componentRegistry.add('password', FieldPassword);
+  componentRegistry.add('code', FieldCode);
+  componentRegistry.add('code_ir_ui_view', FieldCode);
+  componentRegistry.add('color_picker', FieldColorPicker);
+  componentRegistry.add('label_selection', FieldLabelSelection);
+  componentRegistry.add('CopyClipboardButton', FieldCopyClipboardButton);
+  componentRegistry.add('CopyClipboardField', FieldCopyClipboardField);
+  componentRegistry.add('CopyClipboardChar', FieldCopyClipboardField);
+  componentRegistry.add('CopyClipboardURL', FieldCopyClipboardField);
+  componentRegistry.add('additional_identifiers_button', FieldAdditionalIdentifiersButton);
+  componentRegistry.add('additional_identifiers_list', FieldAdditionalIdentifiersList);
+  componentRegistry.add('contact_statistics', FieldContactStatistics);
+  componentRegistry.add('reference', FieldReference);
+  componentRegistry.add('many2one_reference_integer', FieldMany2OneReferenceInteger);
+  componentRegistry.add('res_user_group_ids', FieldResUserGroupIds);
+  componentRegistry.add('many2one_avatar_user', FieldMany2OneAvatar);
+  componentRegistry.add('many2one_avatar_employee', FieldMany2OneAvatar);
+  componentRegistry.add('many2one_avatar', FieldMany2OneAvatar);
+  componentRegistry.add('res_partner_many2one', FieldMany2OneAvatar);
+  componentRegistry.add('many2many_avatar_user', FieldMany2ManyAvatar);
+  componentRegistry.add('float_time', FieldFloatTime);
+  componentRegistry.add('relative_date', FieldRelativeDate);
+  componentRegistry.add('boolean_favorite', FieldBooleanFavorite);
+  componentRegistry.add('many2many_checkboxes', FieldMany2ManyCheckboxes);
+  componentRegistry.add('timezone_mismatch', FieldTimezoneMismatch);
+  componentRegistry.add('upgrade_boolean', FieldUpgradeBoolean);
+  componentRegistry.add('tour_start_widget', FieldTourStartWidget);
+  componentRegistry.add('profiling_qweb_view', FieldProfilingQwebView);
+  componentRegistry.add('properties', FieldProperties);
+  componentRegistry.add('property_selection', FieldPropertySelection);
+  componentRegistry.add('field_selector', FieldFieldSelector);
 }

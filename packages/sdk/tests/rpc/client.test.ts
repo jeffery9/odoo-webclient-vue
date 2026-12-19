@@ -45,6 +45,53 @@ describe('Odoo RPC Client & Batching', () => {
     });
   });
 
+  test('should call Odoo call_button route with model method path and params', async () => {
+    (fetch as any).mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ jsonrpc: '2.0', id: 1, result: { type: 'ir.actions.act_window_close' } }),
+    });
+
+    const client = new RPCClient({ endpoint: 'http://localhost:8069' });
+    const result = await client.callButton('sale.order', 'action_confirm', [[42]], { context: { active_id: 42 } });
+
+    expect(result).toEqual({ type: 'ir.actions.act_window_close' });
+    const [url, options] = (fetch as any).mock.calls[0];
+    expect(url).toBe('http://localhost:8069/web/dataset/call_button/sale.order/action_confirm');
+    const body = JSON.parse(options.body);
+    expect(body.params).toEqual({
+      model: 'sale.order',
+      method: 'action_confirm',
+      args: [[42]],
+      kwargs: { context: { active_id: 42 } },
+    });
+  });
+
+  test('should load actions by xmlid/path string and run server actions', async () => {
+    (fetch as any)
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ jsonrpc: '2.0', id: 1, result: { id: 5, type: 'ir.actions.act_window' } }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ jsonrpc: '2.0', id: 2, result: { type: 'ir.actions.act_window_close' } }) });
+
+    const client = new RPCClient({ endpoint: 'http://localhost:8069' });
+    const action = await client.loadAction('sale.action_orders', { active_id: 2 });
+    expect(action.id).toBe(5);
+
+    const runResult = await client.runAction(9, { active_id: 2 });
+    expect(runResult.type).toBe('ir.actions.act_window_close');
+
+    const [loadUrl, loadOptions] = (fetch as any).mock.calls[0];
+    expect(loadUrl).toBe('http://localhost:8069/web/action/load');
+    expect(JSON.parse(loadOptions.body).params).toEqual({
+      action_id: 'sale.action_orders',
+      context: { active_id: 2 },
+    });
+    const [runUrl, runOptions] = (fetch as any).mock.calls[1];
+    expect(runUrl).toBe('http://localhost:8069/web/action/run');
+    expect(JSON.parse(runOptions.body).params).toEqual({
+      action_id: 9,
+      context: { active_id: 2 },
+    });
+  });
+
   test('should batch multiple concurrent requests into a single HTTP POST', async () => {
     (fetch as any).mockImplementationOnce(async (url: string, options: any) => {
       const requests = JSON.parse(options.body);
@@ -147,5 +194,66 @@ describe('Odoo RPC Client & Batching', () => {
     const body = JSON.parse(options.body);
 
     expect(body.params.csrf_token).toBe('test_csrf_token_12345');
+  });
+
+  test('should trigger onWarning callback when standard warning envelope is in response result', async () => {
+    const client = new RPCClient({ endpoint: 'http://localhost:8069' });
+    const warningSpy = vi.fn();
+    client.onWarning = warningSpy;
+
+    const mockResponse = {
+      jsonrpc: '2.0',
+      id: 1,
+      result: {
+        value: { name: 'New value' },
+        warning: { title: 'Invalid quantity', message: 'You cannot sell negative quantities.' }
+      }
+    };
+
+    (fetch as any).mockResolvedValueOnce({
+      ok: true,
+      json: async () => mockResponse
+    });
+
+    const result = await client.call('sale.order.line', 'onchange', [], {});
+    expect(result.value).toEqual({ name: 'New value' });
+    expect(warningSpy).toHaveBeenCalledTimes(1);
+    expect(warningSpy).toHaveBeenCalledWith({
+      title: 'Invalid quantity',
+      message: 'You cannot sell negative quantities.'
+    });
+  });
+
+  test('should trigger onWarning callback in batch flush loop', async () => {
+    const client = new RPCClient({ endpoint: 'http://localhost:8069', batch: true });
+    const warningSpy = vi.fn();
+    client.onWarning = warningSpy;
+
+    (fetch as any).mockImplementationOnce(async (url: string, options: any) => {
+      const requests = JSON.parse(options.body);
+      const mockBatchResponse = requests.map((req: any, index: number) => ({
+        jsonrpc: '2.0',
+        id: req.id,
+        result: {
+          value: { id: index + 1 },
+          warning: index === 0 ? { title: 'Batch Warn', message: 'Warning Message' } : null
+        }
+      }));
+      return {
+        ok: true,
+        json: async () => mockBatchResponse
+      };
+    });
+
+    const promiseA = client.call('res.partner', 'write', [[1], {}], {});
+    const promiseB = client.call('res.partner', 'write', [[2], {}], {});
+
+    await Promise.all([promiseA, promiseB]);
+
+    expect(warningSpy).toHaveBeenCalledTimes(1);
+    expect(warningSpy).toHaveBeenCalledWith({
+      title: 'Batch Warn',
+      message: 'Warning Message'
+    });
   });
 });

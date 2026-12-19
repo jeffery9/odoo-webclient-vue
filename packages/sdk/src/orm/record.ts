@@ -18,6 +18,10 @@ export class RecordProxy {
     return this.model;
   }
 
+  get rpcClient(): RPCClient | undefined {
+    return this.client;
+  }
+
   get id(): number | null {
     return this._data.id ?? null;
   }
@@ -98,6 +102,22 @@ export class RecordProxy {
       const newId = await this.client.create(this.model, creationValues, context);
       this._data.id = newId;
       Object.assign(this._data, this._changes);
+      this._changes = {};
+    }
+  }
+
+  async read(context?: any, fields?: string[]): Promise<void> {
+    if (!this.client || this.id === null) return;
+    const rows = await this.client.search_read(
+      this.model,
+      [['id', '=', this.id]],
+      fields,
+      1,
+      0,
+      { ...(context || {}), active_test: false }
+    );
+    if (rows && rows.length > 0) {
+      Object.assign(this._data, rows[0]);
       this._changes = {};
     }
   }

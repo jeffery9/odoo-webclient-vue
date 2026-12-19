@@ -5,11 +5,13 @@
 **Status**: DRAFT  
 **Core Pattern**: Layered Separation of Semantic Data vs. Formatted Presentation & CSS Grid Columns Layout
 
+> **Scope note**: Historical design draft from the feasibility prototype. "Full compatibility" here means the prototype's semantic-contract coverage, not full shell conformance. A production shell replacement must depend on and preserve Odoo's client runtime; concrete implementation is downstream work.
+
 ---
 
 ## 1. Vision & Architecture
 
-Odoo is a globally distributed enterprise system that handles varying localizations seamlessly. We formalize and implement full compatibility for:
+Odoo is a globally distributed enterprise system that handles varying localizations seamlessly. This prototype formalizes and checks feasibility for:
 1.  **View Modes (Edit vs. Readonly Mode)**: A view-level state that toggles the entire view and its sub-widgets dynamically.
 2.  **CSS Grid Layout pairing**: Responsive multi-column layout groupings supporting Odoo's `<group col="X">` grids.
 3.  **UTC Timezone translation**: Storing pure UTC times in the database and shifting local times on-the-fly for client displays.

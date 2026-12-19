@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <template id="webclient_shell" name="WebClient Vue shell">
+        <t t-set="head">
+            <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no"/>
+            <meta name="application-name" content="WebClient Vue"/>
+            <meta name="webclient-vue-addon" content="1"/>
+            <meta name="theme-color" content="#71639e"/>
+            <link rel="manifest" href="/web/manifest.webmanifest" crossorigin="use-credentials"/>
+            <link rel="apple-touch-icon" href="/web/static/img/odoo-icon-ios.png"/>
+            <script type="text/javascript">
+                // Block to avoid leaking variables in the script scope.
+                {
+                    odoo.__session_info__ = <t t-out="json.dumps(session_info or {})"/>;
+                    const { user_context } = odoo.__session_info__;
+                    const lang = new URLSearchParams(document.location.search).get("lang");
+                    let menuURL = "/web/webclient/load_menus";
+                    if (lang &amp;&amp; user_context) {
+                        user_context.lang = lang;
+                        menuURL += `&amp;lang=${lang}`;
+                    }
+                    odoo.reloadMenus = () =&gt; fetch(menuURL, { cache: "no-store" }).then(res =&gt; res.json());
+                    odoo.loadMenusPromise = odoo.reloadMenus();
+                }
+            </script>
+            <script type="text/javascript">
+                window.odooWebclientVue = window.odooWebclientVue || {
+                    version: "20.0.1.0.0",
+                    _ready: false,
+                    _queue: [],
+                    register: function (kind, name, value, options) {
+                        this._queue.push({ kind: "register", args: [kind, name, value, options] });
+                    },
+                    onBusEvent: function (name, handler) {
+                        this._queue.push({ kind: "bus", args: [name, handler] });
+                    }
+                };
+            </script>
+            <script type="text/javascript">
+                // The Vue shell does not load Odoo's native asset loader. Odoo's asset
+                // pipeline wraps every published JS file in odoo.define(name, [], factory);
+                // execute those factories directly so addon extension scripts run.
+                if (typeof odoo !== "undefined" &amp;&amp; typeof odoo.define !== "function") {
+                    odoo.define = function (name, deps, factory) {
+                        if (typeof deps === "function") {
+                            factory = deps;
+                            deps = [];
+                        }
+                        if (typeof factory !== "function") {
+                            return;
+                        }
+                        try {
+                            factory(function (dependency) {
+                                throw new Error(
+                                    'Dependency "' + dependency + '" is not available in the Vue shell (' + name + ')'
+                                );
+                            });
+                        } catch (error) {
+                            console.error("[webclient_vue] Failed to execute extension asset: " + name, error);
+                        }
+                    };
+                }
+            </script>
+            <t t-call-assets="webclient_vue.assets_custom"/>
+            <t t-foreach="vue_asset_css or []" t-as="css_url">
+                <link rel="stylesheet" t-att-href="css_url"/>
+            </t>
+            <script type="module" crossorigin="" t-att-src="vue_asset_js"></script>
+        </t>
+        <t t-call="web.layout"
+            head="head"
+            html_data="{'data-theme': color_scheme or 'light'}"
+            body_classname.f="o_web_client app_web_client">
+            <div id="app" data-odoo-webclient-vue="1"/>
+        </t>
+    </template>
+</odoo>

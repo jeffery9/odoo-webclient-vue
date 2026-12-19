@@ -1,4 +1,4 @@
-import { defineComponent, h, ref, computed, onMounted, onBeforeUnmount, watch } from 'vue';
+import { defineComponent, h, ref, computed, onMounted, onBeforeUnmount, watch, getCurrentInstance } from 'vue';
 import * as echarts from 'echarts';
 
 export const GraphRenderer = defineComponent({
@@ -36,20 +36,51 @@ export const GraphRenderer = defineComponent({
 
       if (activeType.value === 'pie') {
         return {
-          tooltip: { trigger: 'item', formatter: '{b}: {c} ({d}%)' },
-          legend: { orient: 'vertical', left: 'left', textStyle: { color: '#475569' } },
+          tooltip: {
+            trigger: 'item',
+            formatter: '{b}: {c} ({d}%)',
+            backgroundColor: 'rgba(255, 255, 255, 0.95)',
+            borderColor: '#e2e8f0',
+            borderWidth: 1,
+            textStyle: { color: '#1e293b', fontSize: 12 }
+          },
+          legend: {
+            orient: 'vertical',
+            left: '5%',
+            top: 'middle',
+            icon: 'circle',
+            textStyle: { color: '#475569', fontSize: 12 }
+          },
           color: colors,
           series: [
             {
               type: 'pie',
-              radius: '65%',
+              radius: ['45%', '72%'],
               center: ['60%', '50%'],
+              avoidLabelOverlap: true,
+              itemStyle: {
+                borderRadius: 6,
+                borderColor: '#ffffff',
+                borderWidth: 2
+              },
+              label: {
+                show: true,
+                position: 'outside',
+                formatter: '{b}: {c}',
+                color: '#475569',
+                fontSize: 11
+              },
               data: dataEntries.map(e => ({ name: e[0], value: e[1] })),
               emphasis: {
+                label: {
+                  show: true,
+                  fontSize: 13,
+                  fontWeight: 'bold'
+                },
                 itemStyle: {
                   shadowBlur: 10,
                   shadowOffsetX: 0,
-                  shadowColor: 'rgba(0, 0, 0, 0.5)'
+                  shadowColor: 'rgba(113, 75, 103, 0.2)'
                 }
               }
             }
@@ -59,82 +90,123 @@ export const GraphRenderer = defineComponent({
 
       if (activeType.value === 'line') {
         return {
-          tooltip: { trigger: 'axis' },
-          grid: { top: '15%', bottom: '15%', left: '10%', right: '10%', containLabel: true },
-          color: colors,
+          tooltip: {
+            trigger: 'axis',
+            backgroundColor: 'rgba(255, 255, 255, 0.95)',
+            borderColor: '#e2e8f0',
+            borderWidth: 1,
+            textStyle: { color: '#1e293b' }
+          },
+          grid: { top: '15%', bottom: '15%', left: '8%', right: '8%', containLabel: true },
+          color: ['#714B67'],
           xAxis: {
             type: 'category',
             data: labels,
-            axisLabel: { color: '#64748b' },
+            boundaryGap: false,
+            axisLabel: { color: '#64748b', fontSize: 11 },
             axisLine: { lineStyle: { color: '#cbd5e1' } }
           },
           yAxis: {
             type: 'value',
-            axisLabel: { color: '#64748b' },
-            splitLine: { lineStyle: { color: '#f1f5f9' } }
+            axisLabel: { color: '#64748b', fontSize: 11 },
+            splitLine: { lineStyle: { color: '#f1f5f9', type: 'dashed' } }
           },
           series: [
             {
               data: values,
               type: 'line',
               smooth: true,
-              lineStyle: { width: 3 },
-              symbolSize: 8
+              lineStyle: {
+                width: 4,
+                color: '#714B67'
+              },
+              symbol: 'circle',
+              symbolSize: 8,
+              itemStyle: {
+                color: '#714B67',
+                borderColor: '#ffffff',
+                borderWidth: 2
+              },
+              areaStyle: {
+                color: {
+                  type: 'linear',
+                  x: 0, y: 0, x2: 0, y2: 1,
+                  colorStops: [
+                    { offset: 0, color: 'rgba(113, 75, 103, 0.35)' },
+                    { offset: 1, color: 'rgba(113, 75, 103, 0.02)' }
+                  ]
+                }
+              }
             }
           ]
         };
       }
 
-      // Default: Bar Chart
+      // Default: Premium Bar Chart
       return {
-        tooltip: { trigger: 'axis' },
-        grid: { top: '15%', bottom: '15%', left: '10%', right: '10%', containLabel: true },
-        color: colors,
+        tooltip: {
+          trigger: 'axis',
+          backgroundColor: 'rgba(255, 255, 255, 0.95)',
+          borderColor: '#e2e8f0',
+          borderWidth: 1,
+          textStyle: { color: '#1e293b' }
+        },
+        grid: { top: '15%', bottom: '15%', left: '8%', right: '8%', containLabel: true },
         xAxis: {
           type: 'category',
           data: labels,
-          axisLabel: { color: '#64748b' },
+          axisLabel: { color: '#64748b', fontSize: 11 },
           axisLine: { lineStyle: { color: '#cbd5e1' } }
         },
         yAxis: {
           type: 'value',
-          axisLabel: { color: '#64748b' },
-          splitLine: { lineStyle: { color: '#f1f5f9' } }
+          axisLabel: { color: '#64748b', fontSize: 11 },
+          splitLine: { lineStyle: { color: '#f1f5f9', type: 'dashed' } }
         },
         series: [
           {
             data: values,
             type: 'bar',
-            barWidth: '40%',
+            barWidth: '35%',
             itemStyle: {
-              borderRadius: [4, 4, 0, 0]
+              borderRadius: [6, 6, 0, 0],
+              color: {
+                type: 'linear',
+                x: 0, y: 0, x2: 0, y2: 1,
+                colorStops: [
+                  { offset: 0, color: '#714B67' },
+                  { offset: 1, color: 'rgba(113, 75, 103, 0.75)' }
+                ]
+              }
             }
           }
         ]
       };
     });
 
-    onMounted(() => {
-      if (canvasRef.value) {
-        myChart = echarts.init(canvasRef.value);
-        myChart.setOption(chartOption.value);
+    if (getCurrentInstance()) {
+      onMounted(() => {
+        if (canvasRef.value) {
+          myChart = echarts.init(canvasRef.value);
+          myChart.setOption(chartOption.value);
 
-        // Reactively update options on change
-        watch(chartOption, (newOption) => {
-          myChart?.setOption(newOption, true);
-        });
+          // Reactively update options on change
+          watch(chartOption, (newOption) => {
+            myChart?.setOption(newOption, true);
+          });
 
-        // Register observer for responsive resizing
-        const observer = new ResizeObserver(() => {
-          myChart?.resize();
-        });
-        observer.observe(canvasRef.value);
-      }
-    });
+          // Register observer for responsive resizing
+          const observer = new ResizeObserver(() => {
+            myChart?.resize();
+          });
+          observer.observe(canvasRef.value);
+        }
+      });
 
-    onBeforeUnmount(() => {
-      myChart?.dispose();
-    });
+      onBeforeUnmount(() => {
+        myChart?.dispose();
+      });
+    }
 
     return () => {
       const renderToggleBtn = (type: 'bar' | 'line' | 'pie', label: string) => {
@@ -143,15 +215,15 @@ export const GraphRenderer = defineComponent({
           type: 'button',
           onClick: () => { activeType.value = type; },
           style: {
-            padding: '4px 12px',
-            borderRadius: '4px',
-            border: '1px solid #cbd5e1',
-            backgroundColor: isActive ? '#714B67' : '#ffffff',
-            color: isActive ? '#ffffff' : '#475569',
+            padding: '6px 16px',
+            borderRadius: '6px',
+            border: 'none',
+            backgroundColor: isActive ? '#714B67' : 'transparent',
+            color: isActive ? '#ffffff' : '#64748b',
             cursor: 'pointer',
             fontWeight: '600',
             fontSize: '12px',
-            transition: 'all 0.15s ease'
+            transition: 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)'
           }
         }, label);
       };
@@ -161,11 +233,12 @@ export const GraphRenderer = defineComponent({
         style: {
           padding: '24px',
           backgroundColor: '#ffffff',
-          borderRadius: '8px',
-          boxShadow: '0 1px 3px rgba(0,0,0,0.05)',
+          borderRadius: '12px',
+          boxShadow: '0 4px 12px rgba(0,0,0,0.03), 0 1px 2px rgba(0,0,0,0.02)',
+          border: '1px solid #f1f5f9',
           display: 'flex',
           flexDirection: 'column',
-          gap: '16px'
+          gap: '20px'
         }
       }, [
         h('div', {
@@ -175,17 +248,26 @@ export const GraphRenderer = defineComponent({
             alignItems: 'center',
             justifyContent: 'space-between',
             borderBottom: '1px solid #f1f5f9',
-            paddingBottom: '12px'
+            paddingBottom: '16px'
           }
         }, [
-          h('h3', { style: 'margin: 0; font-size: 15px; font-weight: 600; color: #1e293b;' }, props.arch?.attrs?.string || 'Graph Analysis'),
+          h('div', { style: 'display: flex; align-items: center; gap: 8px;' }, [
+            h('span', { style: 'font-size: 16px; color: #714B67;' }, '📊'),
+            h('h3', { style: 'margin: 0; font-size: 15px; font-weight: 600; color: #1e293b; letter-spacing: -0.01em;' }, props.arch?.attrs?.string || '数据图表分析 (Graph Analysis)')
+          ]),
           h('div', {
             class: 'o_graph_buttons',
-            style: { display: 'flex', gap: '4px' }
+            style: {
+              display: 'flex',
+              gap: '2px',
+              backgroundColor: '#f1f5f9',
+              padding: '2px',
+              borderRadius: '8px'
+            }
           }, [
-            renderToggleBtn('bar', 'Bar Chart'),
-            renderToggleBtn('line', 'Line Chart'),
-            renderToggleBtn('pie', 'Pie Chart')
+            renderToggleBtn('bar', '柱状图'),
+            renderToggleBtn('line', '折线图'),
+            renderToggleBtn('pie', '饼状图')
           ])
         ]),
 
@@ -194,8 +276,8 @@ export const GraphRenderer = defineComponent({
           class: 'o_graph_canvas',
           style: {
             width: '100%',
-            height: '320px',
-            minHeight: '280px'
+            height: '340px',
+            minHeight: '300px'
           }
         })
       ]);

@@ -1,5 +1,6 @@
 import { describe, test, expect, vi } from 'vitest';
-import { OdooNotebook } from '../../src/renderers/index.js';
+import { OdooNotebook } from '../../src/components/OdooNotebook.js';
+import { OdooPage } from '../../src/components/OdooPage.js';
 import { h } from 'vue';
 
 describe('OdooNotebook', () => {
@@ -36,8 +37,8 @@ describe('OdooNotebook', () => {
     // Inside content: only first page should be rendered on initial render
     const activeContent = contentDiv.children;
     const firstPageNode = Array.isArray(activeContent) ? activeContent[0] : activeContent;
-    expect(firstPageNode.props.id).toBe('rendered-First Page');
-    expect(renderNodeMock).toHaveBeenCalledTimes(1);
+    expect(firstPageNode.type).toBe(OdooPage);
+    expect(firstPageNode.props.node.attrs.string).toBe('First Page');
 
     // Simulate clicking on the second tab header (which changes activeIndex to 1)
     const secondHeaderLi = headersUl.children[1];
@@ -47,7 +48,7 @@ describe('OdooNotebook', () => {
     const secondContentDiv = secondVnode.children[1];
     const secondContent = secondContentDiv.children;
     const secondPageNode = Array.isArray(secondContent) ? secondContent[0] : secondContent;
-    expect(secondPageNode.props.id).toBe('rendered-Second Page');
-    expect(renderNodeMock).toHaveBeenCalledTimes(2);
+    expect(secondPageNode.type).toBe(OdooPage);
+    expect(secondPageNode.props.node.attrs.string).toBe('Second Page');
   });
 });

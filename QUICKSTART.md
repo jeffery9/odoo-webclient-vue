@@ -1,6 +1,6 @@
 # Odoo Custom Web Client - Developer Quick Start Guide
 
-This guide describes how to compile, run, test, and deploy the `@odoo/client-sdk` Monorepo.
+This guide describes how to compile, run, test, and deploy the `odoo-webclient-vue` monorepo as a **feasibility harness**. Production shell implementation is intentionally downstream work. Only the shell surface is replaceable; a real replacement must depend on and preserve Odoo's client runtime (OWL, registry, patch, services, QWeb compiler, ORM plugin, Odoo view/field classes). The second responsibility is the engineering path for Vue-authored Odoo module components, documented in **[docs/odoo-addon-deployment.md](./docs/odoo-addon-deployment.md)**.
 
 ---
 
@@ -73,13 +73,38 @@ Now open **`http://localhost:5173`** in your browser. You can select your databa
 
 ## 📦 5. Native Odoo Addon Deployment
 
-To install this custom client inside an Odoo database as a native alternative Web Client (hosted directly by Odoo's web server):
+The repository includes a deployable Odoo 20 module at `addons/webclient_vue`:
 
-1.  Create an Odoo Addon folder (e.g. `alternative_web_client`) under your custom addons path.
-2.  Copy your compiled SPA assets from `apps/web-client/dist/` into the addon's static directory:
+1.  Build the Vue shell bundle into the module's static directory:
     ```bash
-    mkdir -p alternative_web_client/static/src/dist
-    cp -r apps/web-client/dist/* alternative_web_client/static/src/dist/
+    npm run build:addon
+    npm run check:addon
     ```
-3.  Implement a custom Python HTTP Controller and QWeb entry template (refer to the full instructions in `ARCHITECTURE.md`).
-4.  Restart your Odoo server, update the apps list, and click **Install**. You can now access your new web client natively at `/my/webclient` with **Zero-Config SSO (Single Sign-On)**!
+    This writes `addons/webclient_vue/static/webclient/` (including `.vite/manifest.json`).
+2.  Add `/path/to/odoo-client-sdk/addons` to your Odoo server's `addons_path` (or copy/mount `addons/webclient_vue` into an existing addons directory).
+3.  Restart Odoo, update the Apps list and install **WebClient Vue** (depends on `base`, `web`, `bus`).
+4.  Visit `/web` or `/odoo`. Without an Odoo session Odoo redirects to `/web/login`; after login the Vue shell loads `/web/webclient/load_menus`, `/web/action/load`, `/web/dataset/call_kw` and `/web/dataset/call_button/...` using the existing Odoo cookie session and CSRF token.
+
+The module progressively takes over the QWeb template rendered by Odoo's `Home.web_client`; it does not patch Odoo core files. Anything the Vue shell has not implemented is handed to Odoo's native Web Client (`?webclient=odoo`), uninstalling the module restores the native Odoo Web Client everywhere. Third-party addons can publish Vue-side extensions from the `webclient_vue.assets_custom` asset bundle through `window.odooWebclientVue`. See **[docs/odoo-addon-deployment.md](./docs/odoo-addon-deployment.md)** for the extension API, progressive takeover contract and compatibility scope.
+
+### Verify with Docker Compose (Odoo 20.0 CE)
+
+```bash
+npm run build:addon
+docker compose up -d
+# open http://localhost:8079/web and log in with admin / admin
+docker compose down
+```
+
+The stack uses its own volumes and ports (`8079` HTTP, `8073` gevent) and does not conflict with other Odoo instances.
+
+Run the addon's native Odoo HTTP tests inside the running container:
+
+```bash
+docker exec odoo-webclient-vue-odoo-1 odoo -d odoo_vue \
+  --db_host=db --db_port=5432 --db_user=odoo --db_password=odoo \
+  --test-enable --test-tags /webclient_vue --stop-after-init \
+  --http-port=8070 --gevent-port=8071 --log-level=test
+```
+
+Addon mode routes `/odoo/...` and `/scoped_app/...` deep links (action id/xmlid/path, model and record id), keeps browser back/forward in sync, and keeps the selected action/view across reloads. See `docs/odoo-addon-deployment.md` for the verified scope and boundaries.

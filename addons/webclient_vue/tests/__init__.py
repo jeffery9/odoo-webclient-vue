@@ -1,0 +1,3 @@
+# -*- coding: utf-8 -*-
+# Part of Odoo WebClient Vue. See LICENSE file for full copyright and licensing details.
+from . import test_webclient_vue

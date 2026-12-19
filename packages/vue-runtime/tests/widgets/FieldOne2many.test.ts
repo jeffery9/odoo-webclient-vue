@@ -2,7 +2,7 @@ import { describe, test, expect, vi } from 'vitest';
 import { componentRegistry, viewRegistry } from '../../src/registry.js';
 import { FieldOne2many } from '../../src/widgets/FieldOne2many.js';
 import { RecordProxy } from '@odoo/sdk';
-import { ListRenderer, CardRenderer } from '../../src/renderers/index.js';
+import { ListRenderer, KanbanRenderer } from '../../src/renderers/index.js';
 
 componentRegistry.add('one2many', FieldOne2many);
 
@@ -66,7 +66,7 @@ describe('FieldOne2many Widget', () => {
     expect(o2mVnode.props.arch).toBe(subViews[0]);
   });
 
-  test('should delegate FieldOne2many with nested sub-view card grid to CardRenderer', () => {
+  test('should delegate FieldOne2many with nested sub-view card grid to KanbanRenderer', () => {
     const childRecords = [
       new RecordProxy('res.partner.line', { id: 10, name: 'Card Item 1', qty: 100 })
     ];
@@ -86,8 +86,8 @@ describe('FieldOne2many Widget', () => {
     const o2mWidget = componentRegistry.get('one2many') as any;
     const o2mVnode = o2mWidget.setup({ record: parentRecord, name: 'card_line_ids', readonly: false, subViews }, {})();
 
-    // Assert semantic delegation to CardRenderer
-    expect(o2mVnode.type).toBe(CardRenderer);
+    // Assert semantic delegation to KanbanRenderer
+    expect(o2mVnode.type).toBe(KanbanRenderer);
     expect(o2mVnode.props.arch).toBe(subViews[0]);
     expect(o2mVnode.props.records).toBe(childRecords);
   });

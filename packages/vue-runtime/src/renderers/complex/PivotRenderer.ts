@@ -56,26 +56,166 @@ export const PivotRenderer = defineComponent({
         });
       });
 
-      return h('div', { class: 'o_pivot_view', style: 'padding: 24px; background: white; border-radius: 8px; box-shadow: 0 1px 3px rgba(0,0,0,0.05); overflow-x: auto;' }, [
-        h('h3', { style: 'margin: 0 0 16px 0; font-size: 15px; font-weight: 600; color: #1e293b;' }, props.arch?.attrs?.string || 'Pivot Analysis'),
-        h('table', { style: 'width: 100%; border-collapse: collapse; text-align: left; font-size: 13px;' }, [
+      return h('div', {
+        class: 'o_pivot_view',
+        style: {
+          padding: '24px',
+          backgroundColor: '#ffffff',
+          borderRadius: '12px',
+          boxShadow: '0 4px 12px rgba(0,0,0,0.03), 0 1px 2px rgba(0,0,0,0.02)',
+          border: '1px solid #f1f5f9',
+          overflowX: 'auto'
+        }
+      }, [
+        h('div', {
+          class: 'o_pivot_header',
+          style: {
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            borderBottom: '1px solid #f1f5f9',
+            paddingBottom: '16px',
+            marginBottom: '16px'
+          }
+        }, [
+          h('div', { style: 'display: flex; align-items: center; gap: 8px;' }, [
+            h('span', { style: 'font-size: 16px; color: #01A299;' }, '📈'),
+            h('h3', { style: 'margin: 0; font-size: 15px; font-weight: 600; color: #1e293b; letter-spacing: -0.01em;' }, props.arch?.attrs?.string || '透视数据分析 (Pivot Analysis)')
+          ]),
+          h('span', {
+            style: 'font-size: 11px; font-weight: 600; background: rgba(1, 162, 153, 0.08); color: #01A299; padding: 4px 10px; borderRadius: 20px;'
+          }, `共 ${props.records.length} 条记录`)
+        ]),
+        h('table', {
+          style: {
+            width: '100%',
+            borderCollapse: 'separate',
+            borderSpacing: '0',
+            textAlign: 'left',
+            fontSize: '13px',
+            border: '1px solid #e2e8f0',
+            borderRadius: '8px',
+            overflow: 'hidden'
+          }
+        }, [
           h('thead', null, [
             h('tr', { style: 'background: #f8fafc; border-bottom: 2px solid #e2e8f0;' }, [
-              h('th', { style: 'padding: 12px; font-weight: 600; color: #475569;' }, rowFieldName.toUpperCase()),
-              ...colArray.map(col => h('th', { style: 'padding: 12px; font-weight: 600; color: #475569;' }, col)),
-              h('th', { style: 'padding: 12px; font-weight: 600; color: #475569; background: #f1f5f9;' }, 'Total')
+              h('th', {
+                style: {
+                  padding: '14px 16px',
+                  fontWeight: '600',
+                  color: '#475569',
+                  borderBottom: '2px solid #e2e8f0',
+                  borderRight: '1px solid #cbd5e1'
+                }
+              }, rowFieldName.toUpperCase()),
+              ...colArray.map(col => h('th', {
+                style: {
+                  padding: '14px 16px',
+                  fontWeight: '600',
+                  color: '#475569',
+                  borderBottom: '2px solid #e2e8f0',
+                  borderRight: '1px solid #e2e8f0',
+                  textAlign: 'right'
+                }
+              }, col)),
+              h('th', {
+                style: {
+                  padding: '14px 16px',
+                  fontWeight: '600',
+                  color: '#714B67',
+                  borderBottom: '2px solid #e2e8f0',
+                  backgroundColor: 'rgba(113, 75, 103, 0.04)',
+                  textAlign: 'right'
+                }
+              }, '合计 (Total)')
             ])
           ]),
           h('tbody', null, [
-            ...rowArray.map((row, rIdx) => h('tr', { style: `border-bottom: 1px solid #f1f5f9; background: ${rIdx % 2 === 0 ? 'white' : '#f8fafc'};` }, [
-              h('td', { style: 'padding: 12px; font-weight: 500; color: #1e293b;' }, row),
-              ...colArray.map(col => h('td', { style: 'padding: 12px; color: #334155;' }, cellValues[`${row}::${col}`] || '-')),
-              h('td', { style: 'padding: 12px; font-weight: 600; color: #1e293b; background: #f8fafc;' }, rowTotals[row])
+            ...rowArray.map((row, rIdx) => h('tr', {
+              class: 'o_pivot_row',
+              style: {
+                borderBottom: '1px solid #e2e8f0',
+                backgroundColor: rIdx % 2 === 0 ? '#ffffff' : '#fdfdfd'
+              }
+            }, [
+              h('td', {
+                style: {
+                  padding: '12px 16px',
+                  fontWeight: '500',
+                  color: '#1e293b',
+                  borderRight: '1px solid #cbd5e1',
+                  borderBottom: '1px solid #f1f5f9',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '6px'
+                }
+              }, [
+                h('span', { style: 'color: #94a3b8; font-size: 11px; cursor: pointer;' }, '⊞'),
+                h('span', null, row)
+              ]),
+              ...colArray.map(col => h('td', {
+                style: {
+                  padding: '12px 16px',
+                  color: '#334155',
+                  borderRight: '1px solid #e2e8f0',
+                  borderBottom: '1px solid #f1f5f9',
+                  textAlign: 'right',
+                  fontVariantNumeric: 'tabular-nums'
+                }
+              }, cellValues[`${row}::${col}`] || '-')),
+              h('td', {
+                style: {
+                  padding: '12px 16px',
+                  fontWeight: '600',
+                  color: '#714B67',
+                  backgroundColor: 'rgba(113, 75, 103, 0.02)',
+                  borderBottom: '1px solid #f1f5f9',
+                  textAlign: 'right',
+                  fontVariantNumeric: 'tabular-nums'
+                }
+              }, rowTotals[row])
             ])),
-            h('tr', { style: 'background: #f1f5f9; border-top: 2px solid #e2e8f0; font-weight: 600;' }, [
-              h('td', { style: 'padding: 12px; color: #1e293b;' }, 'Total'),
-              ...colArray.map(col => h('td', { style: 'padding: 12px; color: #1e293b;' }, colTotals[col])),
-              h('td', { style: 'padding: 12px; color: #714B67;' }, absoluteTotal)
+            h('tr', {
+              style: {
+                background: 'rgba(1, 162, 153, 0.04)',
+                borderTop: '2px solid #01A299',
+                fontWeight: '600'
+              }
+            }, [
+              h('td', {
+                style: {
+                  padding: '14px 16px',
+                  color: '#01A299',
+                  borderRight: '1px solid #cbd5e1',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '6px'
+                }
+              }, [
+                h('span', { style: 'font-size: 11px; visibility: hidden;' }, '⊞'),
+                h('span', null, '总计 (Total)')
+              ]),
+              ...colArray.map(col => h('td', {
+                style: {
+                  padding: '14px 16px',
+                  color: '#01A299',
+                  borderRight: '1px solid #e2e8f0',
+                  textAlign: 'right',
+                  fontVariantNumeric: 'tabular-nums'
+                }
+              }, colTotals[col])),
+              h('td', {
+                style: {
+                  padding: '14px 16px',
+                  color: '#714B67',
+                  backgroundColor: 'rgba(113, 75, 103, 0.08)',
+                  textAlign: 'right',
+                  fontVariantNumeric: 'tabular-nums',
+                  fontSize: '14px',
+                  fontWeight: '700'
+                }
+              }, absoluteTotal)
             ])
           ])
         ])

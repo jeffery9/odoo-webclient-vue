@@ -1,5 +1,6 @@
-import { describe, test, expect } from 'vitest';
+import { describe, test, expect, vi } from 'vitest';
 import { ActionManager, ActionDescriptor } from '../../src/action/manager.js';
+import { RPCClient } from '../../src/rpc/client.js';
 
 describe('Odoo Action Manager & Stack-based Navigation', () => {
   test('should push window action to main stack and generate breadcrumbs', async () => {
@@ -85,5 +86,58 @@ describe('Odoo Action Manager & Stack-based Navigation', () => {
     // Closing dialog clears dialog stack
     manager.closeDialog();
     expect(manager.dialogStack.length).toBe(0);
+  });
+
+  test('should route doActionButton through call_button and dispatch returned actions', async () => {
+    const client = new RPCClient({ endpoint: 'http://localhost:8069' });
+    const callButtonSpy = vi.spyOn(client, 'callButton').mockResolvedValue({
+      type: 'ir.actions.act_window_close',
+      infos: { special: true },
+    });
+    const manager = new ActionManager();
+    manager.setClient(client);
+    const dispatcher = vi.fn();
+    manager.setDispatcher(dispatcher);
+
+    const result = await manager.doActionButton({
+      resModel: 'sale.order',
+      resId: 42,
+      name: 'action_confirm',
+      type: 'object',
+      args: "['extra']",
+      context: { partner_id: 7 },
+    });
+
+    expect(callButtonSpy).toHaveBeenCalledWith(
+      'sale.order',
+      'action_confirm',
+      [[42], 'extra'],
+      { context: { partner_id: 7, active_id: 42, active_ids: [42], active_model: 'sale.order' } }
+    );
+    expect(dispatcher).toHaveBeenCalledWith(result);
+  });
+
+  test('should invoke registered action_handlers and wildcard fallback', async () => {
+    const manager = new ActionManager();
+    const handler = vi.fn().mockReturnValue(undefined);
+    manager.registerActionHandler('ir.actions.client', handler);
+    manager.registerActionHandler('*', vi.fn());
+
+    const action: ActionDescriptor = { name: 'Discuss', type: 'ir.actions.client', tag: 'mail.client_action' };
+    await manager.doAction(action);
+
+    expect(handler).toHaveBeenCalledWith(action, { actionManager: manager, client: null });
+  });
+
+  test('should load actions by xmlid string through the attached client', async () => {
+    const client = new RPCClient({ endpoint: 'http://localhost:8069' });
+    const loadSpy = vi.spyOn(client, 'loadAction').mockResolvedValue({ type: 'ir.actions.act_window', name: 'Contacts' });
+    const manager = new ActionManager();
+    manager.setClient(client);
+
+    const action = await manager.loadAction('crm.crm_lead_opportunities');
+
+    expect(loadSpy).toHaveBeenCalledWith('crm.crm_lead_opportunities', undefined);
+    expect(action.type).toBe('ir.actions.act_window');
   });
 });

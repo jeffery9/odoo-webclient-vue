@@ -10,6 +10,7 @@ export interface OdooDialogConfig {
   onConfirm?: (data?: any) => void;
   confirmLabel?: string;
   cancelLabel?: string;
+  hideFooter?: boolean;
 }
 
 // Centrally managed active dialogs stack (supports nested modals/stacked wizards)
@@ -66,7 +67,7 @@ export const OdooDialog = defineComponent({
     };
 
     return () => {
-      const { title, size = 'md', component, props: compProps = {}, confirmLabel = '保存并关闭', cancelLabel = '丢弃' } = props.config;
+      const { title, size = 'md', component, props: compProps = {}, confirmLabel = '保存并关闭', cancelLabel = '丢弃', hideFooter = false } = props.config;
       const sizeStyle = widthMap[size as keyof typeof widthMap] || widthMap.md;
 
       return h('div', {
@@ -105,7 +106,7 @@ export const OdooDialog = defineComponent({
           ]),
 
           // 3. Dialog Footer
-          h('div', {
+          hideFooter ? null : h('div', {
             class: 'o_dialog_footer px-6 py-4 border-t border-slate-100 bg-slate-50 flex justify-end gap-3 rounded-b-xl'
           }, [
             // Discard Button
@@ -145,3 +146,48 @@ export const OdooDialogOutlet = defineComponent({
     };
   }
 });
+
+// Reusable Simple Alert/Warning Component
+export const OdooWarningContent = defineComponent({
+  name: 'OdooWarningContent',
+  props: {
+    message: { type: String, required: true }
+  },
+  setup(props) {
+    return () => h('div', { class: 'flex items-start gap-4 p-2' }, [
+      h('i', { class: 'fa fa-exclamation-triangle text-amber-500', style: 'font-size: 24px; margin-top: 2px;' }),
+      h('div', { class: 'flex flex-col gap-1 text-left' }, [
+        h('p', { class: 'text-sm text-slate-600 leading-relaxed font-medium whitespace-pre-line' }, props.message)
+      ])
+    ]);
+  }
+});
+
+// Helper to open warning overlay modals
+export const showWarningDialog = (warning: any) => {
+  let msg = '';
+  let title = '⚠️ 警告提示';
+
+  if (typeof warning === 'string') {
+    msg = warning;
+  } else if (warning && typeof warning === 'object') {
+    title = warning.title || warning.name || title;
+    msg = warning.message || warning.value || warning.warning || JSON.stringify(warning);
+  } else {
+    msg = String(warning || '');
+  }
+
+  if (!msg || msg.trim() === '' || msg === 'null' || msg === 'undefined') {
+    return; // Block opening empty warning modals
+  }
+
+  dialogService.open({
+    id: `warning_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`,
+    title,
+    size: 'sm',
+    component: OdooWarningContent,
+    props: { message: msg },
+    confirmLabel: '我知道了',
+    cancelLabel: '关闭'
+  });
+};

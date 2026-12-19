@@ -1,4 +1,5 @@
 import { computed } from 'vue';
+import { modelFieldRegistry } from '../registry.js';
 
 export interface OdooFieldProps {
     record: any;
@@ -27,7 +28,15 @@ export function useOdooField(props: OdooFieldProps) {
     });
 
     const fieldMeta = computed(() => {
-        return (props.record.model?.fields && props.record.model.fields[props.name]) || {};
+        const modelFields = props.record?.model?.fields;
+        if (modelFields && modelFields[props.name]) return modelFields[props.name];
+        const modelName = typeof props.record?.model === 'string'
+            ? props.record.model
+            : (props.record?.modelName || '');
+        if (modelName && modelFieldRegistry.has(`${modelName}/${props.name}`)) {
+            return modelFieldRegistry.get(`${modelName}/${props.name}`) as any;
+        }
+        return {};
     });
 
     const label = computed(() => fieldMeta.value.string || props.name);

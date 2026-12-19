@@ -37,4 +37,39 @@ describe('useOdooRelationField Composable', () => {
         expect(suggestions.value).toEqual([{ id: 1, display_name: 'Partner 1' }]);
         vi.useRealTimers();
     });
+
+    it('uses record.rpcClient with Odoo RPCClient signature for real RecordProxy records', async () => {
+        vi.useFakeTimers();
+        const client = {
+            call: vi.fn((model: string, method: string, args: any[], kwargs: any) => {
+                if (method === 'name_search') return Promise.resolve([[7, 'Belgium']]);
+                return Promise.resolve([]);
+            })
+        };
+        const mockRecord = {
+            get: vi.fn(() => [7, 'Belgium']),
+            set: vi.fn(),
+            isReadonly: vi.fn(() => false),
+            isRequired: vi.fn(() => false),
+            isInvisible: vi.fn(() => false),
+            errors: {},
+            rpcClient: client,
+            model: 'res.partner'
+        } as any;
+
+        const props = { record: mockRecord, name: 'country_id', relation: 'res.country' };
+        const { search, suggestions } = useOdooRelationField(props);
+
+        search('Bel');
+        vi.advanceTimersByTime(250);
+        await Promise.resolve();
+        await Promise.resolve();
+
+        expect(client.call).toHaveBeenCalledWith('res.country', 'name_search', [], expect.objectContaining({
+            name: 'Bel',
+            limit: 8
+        }));
+        expect(suggestions.value).toEqual([{ id: 7, display_name: 'Belgium' }]);
+        vi.useRealTimers();
+    });
 });

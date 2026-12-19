@@ -7,6 +7,7 @@ export const OdooSearchPanel = defineComponent({
   name: 'OdooSearchPanel',
   props: {
     arch: { type: Object, required: true },
+    fields: { type: Object, default: () => ({}) },
     onFilterChange: { type: Function, required: true }
   },
   setup(props) {
@@ -15,6 +16,7 @@ export const OdooSearchPanel = defineComponent({
         arch: props.arch,
         activeClient: activeClient.value,
         activeContext: activeContext.value,
+        fields: props.fields,
         onFilterChange: props.onFilterChange
       });
     };

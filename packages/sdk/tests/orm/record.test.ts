@@ -79,4 +79,31 @@ describe('Odoo Reactive Record Proxy & Transaction Cache', () => {
     const rec4 = new RecordProxy('purchase.order', {});
     expect(rec4.get('display_name')).toBe('(purchase.order, new)');
   });
+
+  test('should fetch a single record by id through read() and merge it into pristine data', async () => {
+    (fetch as any).mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        jsonrpc: '2.0',
+        id: 1,
+        result: [{ id: 91, model: 'res.partner', name: 'Contact', explanation: 'Foundational model' }]
+      })
+    });
+    const client = new RPCClient({ endpoint: 'http://localhost:8069' });
+    const record = new RecordProxy('ir.model', { id: 91 }, client);
+    record.set('name', 'dirty');
+
+    await record.read({ lang: 'en_US' }, ['id', 'model', 'name', 'explanation']);
+
+    expect(record.get('name')).toBe('Contact');
+    expect(record.get('model')).toBe('res.partner');
+    expect(record.isDirty).toBe(false);
+    const [, options] = (fetch as any).mock.calls[0];
+    const body = JSON.parse(options.body);
+    expect(body.params.model).toBe('ir.model');
+    expect(body.params.method).toBe('search_read');
+    expect(body.params.kwargs.domain).toEqual([['id', '=', 91]]);
+    expect(body.params.kwargs.fields).toEqual(['id', 'model', 'name', 'explanation']);
+    expect(body.params.kwargs.context).toEqual({ lang: 'en_US', active_test: false });
+  });
 });

@@ -102,6 +102,7 @@ describe('FieldMany2one Widget', () => {
     selectContainer.props.remoteMethod('Marc');
     vi.advanceTimersByTime(250);
     await Promise.resolve();
+    await Promise.resolve();
     expect(mockRecord.model.sdk.rpc.call).toHaveBeenCalled();
 
     // Trigger update selection and assert bidirectional ORM state updates
