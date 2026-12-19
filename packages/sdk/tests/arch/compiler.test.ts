@@ -65,4 +65,30 @@ describe('Odoo XML Arch & QWeb Compiler', () => {
     expect(qwebIf?.children?.[0].tag).toBe('field');
     expect(qwebIf?.children?.[0].attrs.name).toBe('date_done');
   });
+
+  test('should preserve meaningful text nodes and drop formatting whitespace', () => {
+    const xml = `
+      <form>
+          <sheet>
+              <div class="note">Hello <b>world</b></div>
+              <button name="action_confirm" type="object">Confirm</button>
+          </sheet>
+      </form>
+    `;
+    const compiled = ArchCompiler.compile(xml);
+    const sheet = compiled.children?.[0];
+    const div = sheet?.children?.[0];
+    expect(div?.children?.[0]).toEqual({ type: 'text', text: 'Hello' });
+    expect(div?.children?.[1].tag).toBe('b');
+    expect(div?.children?.[1].children?.[0]).toEqual({ type: 'text', text: 'world' });
+    const button = sheet?.children?.[1];
+    expect(button?.children?.[0]).toEqual({ type: 'text', text: 'Confirm' });
+  });
+
+  test('should decode XML entities and expose t-if metadata on any tag', () => {
+    const xml = `<form><field name="website" invisible="website != ''"/><a href="https://example.com?a=1&amp;b=2">Link</a></form>`;
+    const compiled = ArchCompiler.compile(xml);
+    expect(compiled.children?.[0].attrs.invisible).toBe("website != ''");
+    expect(compiled.children?.[1].attrs.href).toBe('https://example.com?a=1&b=2');
+  });
 });

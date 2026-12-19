@@ -154,16 +154,38 @@ export class RPCClient {
   }
 
   // High-Level ORM Helper Methods
-  async loadMenus(): Promise<any> {
-    return this.request('/web/webclient/load_menus', {}, 'GET');
+  async loadMenus(lang?: string): Promise<any> {
+    const params: Record<string, any> = {};
+    if (lang) params.lang = lang;
+    return this.request('/web/webclient/load_menus', params, 'GET');
   }
 
   async loadTranslations(lang = 'en_US', hash = ''): Promise<any> {
     return this.request('/web/webclient/translations', { lang, hash }, 'GET');
   }
 
-  async loadAction(actionId: number): Promise<any> {
-    return this.request('/web/action/load', { action_id: actionId });
+  /** Load an action by database id, xmlid (`module.xmlid`) or path. */
+  async loadAction(actionId: number | string, context?: Record<string, any>): Promise<any> {
+    const params: Record<string, any> = { action_id: actionId };
+    if (context) params.context = context;
+    return this.request('/web/action/load', params);
+  }
+
+  /** Run an `ir.actions.server` and return its resulting action, if any. */
+  async runAction(actionId: number, context?: Record<string, any>): Promise<any> {
+    const params: Record<string, any> = { action_id: actionId };
+    if (context) params.context = context;
+    return this.request('/web/action/run', params);
+  }
+
+  /** Invoke a model method from a form/list button (Odoo `call_button` route). */
+  async callButton(model: string, method: string, args: any[], kwargs: Record<string, any> = {}): Promise<any> {
+    return this.request(`/web/dataset/call_button/${model}/${method}`, {
+      model,
+      method,
+      args,
+      kwargs,
+    });
   }
 
   async loadViews(model: string, views: [number | boolean, string][], options?: any): Promise<any> {

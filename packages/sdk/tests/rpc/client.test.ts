@@ -45,6 +45,53 @@ describe('Odoo RPC Client & Batching', () => {
     });
   });
 
+  test('should call Odoo call_button route with model method path and params', async () => {
+    (fetch as any).mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ jsonrpc: '2.0', id: 1, result: { type: 'ir.actions.act_window_close' } }),
+    });
+
+    const client = new RPCClient({ endpoint: 'http://localhost:8069' });
+    const result = await client.callButton('sale.order', 'action_confirm', [[42]], { context: { active_id: 42 } });
+
+    expect(result).toEqual({ type: 'ir.actions.act_window_close' });
+    const [url, options] = (fetch as any).mock.calls[0];
+    expect(url).toBe('http://localhost:8069/web/dataset/call_button/sale.order/action_confirm');
+    const body = JSON.parse(options.body);
+    expect(body.params).toEqual({
+      model: 'sale.order',
+      method: 'action_confirm',
+      args: [[42]],
+      kwargs: { context: { active_id: 42 } },
+    });
+  });
+
+  test('should load actions by xmlid/path string and run server actions', async () => {
+    (fetch as any)
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ jsonrpc: '2.0', id: 1, result: { id: 5, type: 'ir.actions.act_window' } }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ jsonrpc: '2.0', id: 2, result: { type: 'ir.actions.act_window_close' } }) });
+
+    const client = new RPCClient({ endpoint: 'http://localhost:8069' });
+    const action = await client.loadAction('sale.action_orders', { active_id: 2 });
+    expect(action.id).toBe(5);
+
+    const runResult = await client.runAction(9, { active_id: 2 });
+    expect(runResult.type).toBe('ir.actions.act_window_close');
+
+    const [loadUrl, loadOptions] = (fetch as any).mock.calls[0];
+    expect(loadUrl).toBe('http://localhost:8069/web/action/load');
+    expect(JSON.parse(loadOptions.body).params).toEqual({
+      action_id: 'sale.action_orders',
+      context: { active_id: 2 },
+    });
+    const [runUrl, runOptions] = (fetch as any).mock.calls[1];
+    expect(runUrl).toBe('http://localhost:8069/web/action/run');
+    expect(JSON.parse(runOptions.body).params).toEqual({
+      action_id: 9,
+      context: { active_id: 2 },
+    });
+  });
+
   test('should batch multiple concurrent requests into a single HTTP POST', async () => {
     (fetch as any).mockImplementationOnce(async (url: string, options: any) => {
       const requests = JSON.parse(options.body);
