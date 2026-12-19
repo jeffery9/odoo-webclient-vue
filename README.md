@@ -146,7 +146,10 @@ Only the shell surface is replaced; the native Odoo runtime remains the loaded s
 
 ## 🚀 Quick Start & Development
 
-**Recommended deployment:** install the `webclient_vue` addon inside Odoo and serve the Vue shell from Odoo's own HTTP port and origin, with no separate Node/static server or additional port. Running the standalone `apps/web-client` Vite app is optional and intended for local development, preview or a decoupled frontend.
+Two deployment modes are supported and verified live:
+
+- **Mode A — `webclient_vue` Odoo addon (recommended):** install the addon in Odoo and serve the Vue shell from Odoo's own HTTP port and origin, with no separate Node/static server or additional port. Session, CSRF, menus and ORM RPC are shared; plain-JS Vue extensions load automatically via `webclient_vue.assets_custom`.
+- **Mode B — standalone `apps/web-client` app (optional):** run the Vite app separately for local development, preview or a decoupled frontend, proxying to Odoo via `VITE_ODOO_TARGET`. The `window.odooWebclientVue` bridge is installed, but extension scripts must be imported/included by the standalone app. See **[Two deployment modes](./docs/odoo-addon-deployment.md#two-deployment-modes)** for the full comparison.
 
 ### Quick Start (NPM Workspaces)
 

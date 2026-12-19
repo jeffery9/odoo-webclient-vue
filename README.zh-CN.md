@@ -152,7 +152,10 @@ apps/web-client（外壳 surface + Action 编排 + 生态适配器 + 附加模�
 
 ## 🚀 快速开始与开发
 
-**推荐部署方式**：将 `webclient_vue` 附加模块安装到 Odoo 中，由 Odoo 在同一个 HTTP 端口与同源下提供 Vue 外壳，无需额外启动 Node/静态服务器或开放新端口。`apps/web-client` 也可以选择性地独立运行，主要用于本地开发、预览或前后端分离场景。
+支持两种部署模式，均已完成真机验证：
+
+- **模式 A — `webclient_vue` Odoo 附加模块（推荐）**：安装到 Odoo 中，由 Odoo 在同一个 HTTP 端口与同源下提供 Vue 外壳，无需额外启动 Node/静态服务器或开放新端口；会话、CSRF、菜单与 ORM RPC 同源共享，纯 JS Vue 扩展通过 `webclient_vue.assets_custom` 自动加载。
+- **模式 B — 独立 `apps/web-client` app（可选）**：通过 `VITE_ODOO_TARGET` 配置 Vite 代理独立运行，用于本地开发、预览或前后端分离场景；`window.odooWebclientVue` 桥接同样可用，但扩展脚本需由独立应用/页面自行导入或引入。两种模式的完整说明见 **[两种部署模式](./docs/odoo-addon-deployment.md#two-deployment-modes)**。
 
 ### 快速开始（NPM Workspaces）
 

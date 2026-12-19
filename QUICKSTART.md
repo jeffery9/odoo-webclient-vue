@@ -2,7 +2,14 @@
 
 This guide describes how to compile, run, test, and deploy the `odoo-webclient-vue` monorepo as a **feasibility harness**. Production shell implementation is intentionally downstream work. Only the shell surface is replaceable; a real replacement must depend on and preserve Odoo's client runtime (OWL, registry, patch, services, QWeb compiler, ORM plugin, Odoo view/field classes). The second responsibility is the engineering path for Vue-authored Odoo module components, documented in **[docs/odoo-addon-deployment.md](./docs/odoo-addon-deployment.md)**.
 
-**Deployment default:** install `webclient_vue` into Odoo so the Vue shell is served from Odoo's own HTTP port and origin (no separate Node/static server or extra port). Running the standalone `apps/web-client` app is optional and intended for local development, preview or a decoupled frontend.
+**Deployment default:** install `webclient_vue` into Odoo so the Vue shell is served from Odoo's own HTTP port and origin (no separate Node/static server or extra port). Running the standalone `apps/web-client` app is optional and intended for local development, preview or a decoupled frontend. Full comparison: **[Two deployment modes](./docs/odoo-addon-deployment.md#two-deployment-modes)**.
+
+| Mode | How it runs | When to use |
+| :--- | :--- | :--- |
+| **A. Odoo addon `webclient_vue` (recommended)** | Installed in Odoo, served on Odoo's same HTTP port/origin | Default deployment; Odoo auth, session, CSRF, menus and ORM shared |
+| **B. Standalone `apps/web-client` (optional)** | `npm run dev --workspace=apps/web-client` on `http://localhost:5173`, proxying to Odoo via `VITE_ODOO_TARGET` | Local development, preview or decoupled frontend |
+
+Both modes install `window.odooWebclientVue`: addon mode automatically loads plain-JS Vue extensions from `webclient_vue.assets_custom`; standalone mode requires extension scripts to be imported/included by the app or page. Plain-JS Vue components (`window.odooWebclientVue.vue.h` / `defineComponent`) need no separate compilation; `.vue` SFCs and runtime `template` strings are not supported without precompilation/runtime compiler.
 
 ---
 

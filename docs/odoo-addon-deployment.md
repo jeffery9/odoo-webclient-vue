@@ -16,21 +16,67 @@ descriptor/props/event/RPC semantics, while native OWL extensions remain the
 compatibility baseline. This addon demonstrates shell-side feasibility; it does
 not claim that conformance gate.
 
-## Deployment topology
+## Two deployment modes
 
-**Recommended (default): install `webclient_vue` into Odoo and serve the Vue
-shell from the Odoo server's own HTTP port and origin.** Odoo serves the built
-Vue static bundle alongside `/web`, `/odoo`, `/scoped_app`, menus, actions and
-ORM RPC endpoints, so session cookies, authentication, CSRF tokens and menus
-are shared on the same origin. No separate Node/static server or extra port is
-required; `docker-compose.yml` verifies this same-port mode.
+Both deployment modes are supported and were verified live against Odoo 20.
+They share the same Vue shell, `@odoo/sdk`, `@odoo/vue-runtime` and
+`window.odooWebclientVue` bridge; they differ in how the shell is served and
+authenticated.
 
-**Optional: run the standalone `apps/web-client` app.** The Vite app can be
-started separately for local development, preview or an intentionally
-decoupled frontend (see `QUICKSTART.md`), using its proxy or an explicitly
-configured Odoo target. This path is not required for normal deployment; when
-the shell is hosted on a different origin, routing, cookies/session, CSRF and
-CORS must be handled by that deployment.
+| Aspect | A. `webclient_vue` Odoo addon (recommended) | B. Standalone `apps/web-client` app (optional) |
+| :--- | :--- | :--- |
+| Serving model | Install the addon in Odoo; Odoo serves the built static bundle | Run the Vite app separately (dev server) or host its static build |
+| Origin / port | Same Odoo HTTP port and origin; no separate server or extra port | Its own origin (dev: `http://localhost:5173`); Vite proxies `/web`, `/websocket`, `/report` to `VITE_ODOO_TARGET` |
+| Auth & session | Odoo-native login redirect, session cookie, CSRF, menus and ORM on the same origin | Standalone login portal calls Odoo database/auth endpoints through the proxy |
+| Routing | `/web`, `/odoo`, `/scoped_app`, deep links, browser history, progressive `?webclient=odoo` fallback | `/` with hash state for menu/action/view/record |
+| Vue extensions | Other addons ship plain-JS Vue components in `webclient_vue.assets_custom`; loaded automatically via Odoo's real loader | `window.odooWebclientVue` bridge and helper APIs are installed, but there is no automatic `assets_custom` channel; load extension scripts from the standalone app/page |
+| Typical use | Default/actual Odoo deployment | Local development, preview or a decoupled frontend |
+
+### Mode A: `webclient_vue` addon (recommended, same port)
+
+Install `addons/webclient_vue` in Odoo and build its static bundle. Odoo serves
+the Vue shell from its own HTTP port and origin alongside `/web`, `/odoo`,
+`/scoped_app`, menus, actions and ORM RPC endpoints, so session cookies,
+authentication, CSRF tokens and menus are shared. No separate Node/static
+server or extra port is required; see **Build and install** and **Local
+verification with Docker Compose** below. Uninstalling the addon restores the
+native Odoo Web Client.
+
+### Mode B: standalone `apps/web-client` app (optional, Vite proxy)
+
+Run the standalone Vue app against a live Odoo backend:
+
+```bash
+VITE_ODOO_TARGET=http://localhost:8079 npm run dev --workspace=apps/web-client
+# open http://localhost:5173 and sign in through the standalone login portal
+```
+
+The default server endpoint in standalone mode is the current origin, so the
+Vite proxy handles `/web/database/list`, `/web/session/authenticate`,
+`/web/webclient/load_menus`, `/web/action/load` and `/web/dataset/call_kw`.
+Build with `npm run build --workspace=apps/web-client` (output:
+`apps/web-client/dist/`). If the shell is hosted separately from Odoo, that
+deployment must configure an equivalent proxy or handle cookies/session, CSRF
+and CORS for its origin. Mode B is optional and is not required by Mode A.
+
+### Vue component authoring across both modes
+
+Plain-JS Vue components authored with the host-provided
+`window.odooWebclientVue.vue` helpers (`h`, `defineComponent`, `ref`,
+`resolveComponent`, ...) do not need their own compilation or bundle step;
+register them through `registerField`, `registerAction`, `registerView`,
+`registerViewWidget` or `registerShellSurface`.
+
+- **Addon mode:** publish the plain JS file in `webclient_vue.assets_custom`;
+  the shell loads it through Odoo's real loader (see
+  `addons/webclient_vue_ux_demo/static/src/js/spotlight_tour.js`).
+- **Standalone mode:** the bridge and Vue helpers are also installed, but
+  extension scripts must be imported or included by the standalone app/page
+  because there is no automatic `assets_custom` bundle.
+- `.vue` SFCs and runtime `template: '...'` strings are not compiled by the
+  Odoo asset loader and the current Vue bundle is runtime-only; precompile SFCs
+  or add runtime compiler/SFC loader tooling when that authoring style is
+  required.
 
 ## Build and install
 
