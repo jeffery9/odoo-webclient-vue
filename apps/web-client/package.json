@@ -4,7 +4,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build"
+    "build": "vite build",
+    "test": "vitest run"
   },
   "dependencies": {
     "@element-plus/icons-vue": "^2.3.2",
@@ -13,6 +14,7 @@
     "@vuepic/vue-datepicker": "^14.0.0",
     "echarts": "^6.1.0",
     "element-plus": "^2.14.3",
+    "font-awesome": "^4.7.0",
     "frappe-gantt": "^1.2.2",
     "leaflet": "^1.9.4",
     "pinyin-match": "^1.2.10",

@@ -5,11 +5,23 @@ import path from 'path';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 export default defineConfig(({ mode }) => {
-  // Load env file from the current workspace folder
+  // Load env from the current workspace folder
   const env = loadEnv(mode, __dirname, '');
   const targetUrl = env.VITE_ODOO_TARGET || 'http://localhost:8019';
+  const addonBuild = process.env.BUILD_TARGET === 'addon';
+  const addonBase = '/webclient_vue/static/webclient/';
 
   return {
+    base: addonBuild ? addonBase : '/',
+    build: addonBuild
+      ? {
+          outDir: path.resolve(__dirname, '../../addons/webclient_vue/static/webclient'),
+          emptyOutDir: true,
+          manifest: true,
+        }
+      : {
+          outDir: 'dist',
+        },
     resolve: {
       alias: {
         '@odoo/sdk': path.resolve(__dirname, '../../packages/sdk/src/index.ts'),

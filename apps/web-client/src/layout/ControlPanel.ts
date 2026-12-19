@@ -1,5 +1,7 @@
-import { h } from 'vue';
+import { computed, h } from 'vue';
+import { ElPagination } from 'element-plus';
 import { activeMenu, activeMenuName } from './state.js';
+import { activeAction } from '../workspace/state.js';
 import { OdooCogMenu } from '@odoo/vue-runtime';
 
 export const ControlPanel = {
@@ -26,12 +28,30 @@ export const ControlPanel = {
     onDeleteRecord: { type: Function, default: null }
   },
   setup(props: any) {
+    const currentPage = computed(() =>
+      Math.floor(props.currentOffset / Math.max(1, props.currentLimit)) + 1
+    );
+
+    // Deep-linked actions have no menu entry selected, so fall back to the
+    // action name for the root crumb instead of rendering an empty title.
+    const rootCrumb = computed(() => activeMenu.value?.name || activeAction.value?.name || '');
+    const leafCrumb = computed(() => {
+      if (props.activeViewType === 'form' && props.selectedRecord) {
+        return props.selectedRecord.get('name') || props.selectedRecord.get('display_name') || '';
+      }
+      return activeMenuName.value || '';
+    });
+
     return () => h('div', { class: 'o_control_panel' }, [
       h('div', { class: 'o_cp_left' }, [
         h('div', { class: 'o_breadcrumb' }, [
-          h('span', { class: 'o_breadcrumb_link', onClick: props.onBackToList }, activeMenu.value?.name),
-          h('span', { class: 'o_breadcrumb_separator' }, '/'),
-          h('span', null, props.activeViewType === 'form' && props.selectedRecord ? (props.selectedRecord.get('name') || props.selectedRecord.get('display_name')) : activeMenuName.value)
+          rootCrumb.value
+            ? h('span', { class: 'o_breadcrumb_link', onClick: props.onBackToList }, rootCrumb.value)
+            : null,
+          rootCrumb.value && leafCrumb.value
+            ? h('span', { class: 'o_breadcrumb_separator' }, '/')
+            : null,
+          leafCrumb.value ? h('span', null, leafCrumb.value) : null
         ]),
         h('div', { class: 'o_cp_buttons' }, [
           props.activeViewType !== 'form'
@@ -59,21 +79,17 @@ export const ControlPanel = {
 
       h('div', { class: 'o_cp_right' }, [
         h('div', { style: 'display: flex; gap: 16px; align-items: center;' }, [
-          props.activeViewType !== 'form' ? h('div', { class: 'o_pager' }, [
-            h('span', { class: 'o_pager_value' }, `${props.currentOffset + 1}-${Math.min(props.currentOffset + props.currentLimit, props.totalRecordsCount)}`),
-            h('span', null, '/'),
-            h('span', null, props.totalRecordsCount),
-            h('button', { class: 'o_pager_btn', disabled: props.currentOffset === 0, onClick: props.onPagePrev }, '‹'),
-            h('button', { class: 'o_pager_btn', disabled: props.currentOffset + props.currentLimit >= props.totalRecordsCount, onClick: props.onPageNext }, '›')
-          ]) : null,
-
-          props.activeViewType !== 'form' ? h('div', { class: 'o_cp_searchview' }, [
-            h('span', null, '🔍'),
-            h('input', {
-              class: 'o_cp_searchview_input',
-              placeholder: `Search ${activeMenu.value?.name || 'Records'}...`,
-              value: props.searchQuery,
-              onInput: (e: any) => props.onSearchInput(e.target.value)
+          props.activeViewType !== 'form' ? h('div', { class: 'o_pager o_ecosystem_pager' }, [
+            h(ElPagination, {
+              background: true,
+              small: true,
+              layout: 'prev, next',
+              currentPage: currentPage.value,
+              pageSize: props.currentLimit,
+              total: props.totalRecordsCount,
+              'onUpdate:currentPage': () => { /* keep the controlled page in sync with Odoo offset */ },
+              onPrevClick: props.onPagePrev,
+              onNextClick: props.onPageNext
             })
           ]) : null,
 

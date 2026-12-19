@@ -1,8 +1,9 @@
 import { describe, test, expect, vi, beforeAll } from 'vitest';
 import { activeClient } from '../src/auth/state.js';
 import { ActionManager, Domain } from '@odoo/sdk';
-import { executeAction, resolveDefaultViewType } from '../src/workspace/actions.js';
+import { executeAction, executeActionDescriptor, resolveDefaultViewType, extractFieldsFromAST } from '../src/workspace/actions.js';
 import { activeAction, activeViewType, activeContext, viewArchs } from '../src/workspace/state.js';
+import { ActionDialog, dialogService, activeDialogs } from '@odoo/vue-runtime';
 
 describe('Odoo Action Execution Service', () => {
   beforeAll(() => {
@@ -134,8 +135,53 @@ describe('Odoo Action Execution Service', () => {
     searchSpy.mockRestore();
   });
 
-  test('should generate Odoo-compliant report download URLs in ActionManager', () => {
-    const am = new ActionManager();
+  test('should open dialog actions for target new and close them on act_window_close', async () => {
+    dialogService.clearAll();
+    await executeActionDescriptor({
+      id: 777,
+      name: 'Create Partner',
+      type: 'ir.actions.act_window',
+      res_model: 'res.partner',
+      views: [[false, 'form']],
+      target: 'new',
+      context: { dialog_size: 'large' },
+    });
+
+    expect(activeDialogs.length).toBe(1);
+    expect(activeDialogs[0].title).toBe('Create Partner');
+    expect(activeDialogs[0].size).toBe('lg');
+    expect(activeDialogs[0].hideFooter).toBe(true);
+    expect(activeDialogs[0].component?.name).toBe('ActionDialog');
+    expect(activeDialogs[0].props.action.target).toBe('new');
+    expect(activeDialogs[0].props.client).toBe(activeClient.value);
+
+    await executeActionDescriptor({ type: 'ir.actions.act_window_close', name: 'Close' });
+    expect(activeDialogs.length).toBe(0);
+  });
+
+  test('should run server actions and execute the returned action', async () => {
+    const runAction = vi.fn().mockResolvedValue({
+      type: 'ir.actions.act_window',
+      res_model: 'res.partner',
+      name: 'Partners From Server',
+      view_mode: 'tree,form',
+      context: {},
+      domain: [],
+      views: [[false, 'list']],
+    });
+    const originalClient = activeClient.value!;
+    activeClient.value = { ...originalClient, runAction } as any;
+    try {
+      await executeActionDescriptor({ id: 55, type: 'ir.actions.server', name: 'Server Action', context: { a: 1 } });
+      expect(runAction).toHaveBeenCalledWith(55, { a: 1 });
+      expect(activeAction.value.name).toBe('Partners From Server');
+      expect(activeAction.value.res_model).toBe('res.partner');
+    } finally {
+      activeClient.value = originalClient;
+    }
+  });
+
+  test('should generate Odoo-compliant report download URLs in ActionManager', () => {    const am = new ActionManager();
     const action = {
       id: 30,
       type: 'ir.actions.report',
@@ -193,5 +239,27 @@ describe('Odoo Action Execution Service', () => {
       expect(Domain.parseString("[('state', 'in', ('draft', 'sent'))]"))
         .toEqual([['state', 'in', ['draft', 'sent']]]);
     });
+  });
+});
+
+describe('Widget extra field dependencies', () => {
+  test('extractFieldsFromAST adds dependency fields required by widgets', () => {
+    const ast = {
+      tag: 'form',
+      children: [
+        { tag: 'field', attrs: { name: 'group_ids', widget: 'res_user_group_ids' } },
+        { tag: 'field', attrs: { name: 'additional_identifiers', widget: 'additional_identifiers_list' } },
+        { tag: 'field', attrs: { name: 'name' } },
+        { tag: 'field', attrs: { name: 'user_id', widget: 'many2one_avatar_user' } }
+      ]
+    };
+    const fields = new Set<string>();
+    extractFieldsFromAST(ast, fields);
+    expect(fields.has('group_ids')).toBe(true);
+    expect(fields.has('view_group_hierarchy')).toBe(true);
+    expect(fields.has('additional_identifiers')).toBe(true);
+    expect(fields.has('available_additional_identifiers_metadata')).toBe(true);
+    expect(fields.has('write_date')).toBe(true);
+    expect(fields.has('name')).toBe(true);
   });
 });
