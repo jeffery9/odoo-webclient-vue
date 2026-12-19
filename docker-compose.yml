@@ -1,0 +1,57 @@
+# Odoo 20.0 Community Edition sandbox for verifying the WebClient Vue addon.
+#
+# Usage:
+#   npm run build:addon       # build addons/webclient_vue/static/webclient
+#   docker compose up -d      # start PostgreSQL 16 + Odoo 20.0 CE
+#   open http://localhost:8079/web   (login: admin / admin)
+#   docker compose logs -f odoo
+#   docker compose down       # stop (keeps volumes); add -v to reset the database
+#
+# Override the published ports with ODOO_HTTP_PORT / ODOO_GEVENT_PORT.
+name: odoo-webclient-vue
+
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: postgres
+      POSTGRES_USER: odoo
+      POSTGRES_PASSWORD: odoo
+    volumes:
+      - odoo20-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U odoo -d postgres"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  odoo:
+    image: odoo:20.0
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "${ODOO_HTTP_PORT:-8079}:8069"
+      - "${ODOO_GEVENT_PORT:-8073}:8072"
+    environment:
+      HOST: db
+      PORT: 5432
+      USER: odoo
+      PASSWORD: odoo
+    volumes:
+      - ./addons:/mnt/extra-addons:ro
+      - odoo20-data:/var/lib/odoo
+    command: [
+      "odoo",
+      "-d", "odoo_vue",
+      "-i", "webclient_vue,webclient_vue_ux_demo",
+      "--without-demo",
+      "--db-filter=^odoo_vue$",
+      "--http-port=8069",
+      "--gevent-port=8072",
+      "--log-level=warn",
+    ]
+
+volumes:
+  odoo20-db:
+  odoo20-data:
