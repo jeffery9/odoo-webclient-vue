@@ -1,12 +1,27 @@
 # 🌌 Odoo Semantic Compatibility SDK Workspace Protocol
 
-This repository is dedicated to building and maintaining the **Odoo Semantic Compatibility SDK**, a high-performance, type-safe, pure TypeScript engine that implements Odoo's core server semantics while completely shedding the legacy implementation baggage of Odoo's native Web Client.
+`odoo-webclient-vue` is a **feasibility harness** for replacing only the Odoo webclient shell. This scope statement applies to this repository only; `webclient_next` in `rust-odoo` is a separate normative workstream. Its TypeScript SDK and Vue adapters witness interpretation of the Odoo data contract; they are not a production client implementation.
+
+---
+
+## 0. Normative Scope (read first)
+
+The authoritative boundary:
+
+- Replace only `shell_surface`: chrome, layout, theming, dialog framing.
+- Depend on and preserve `runtime_substrate` identity-stable: OWL, registry, patch tool, services, QWeb compiler, ORM plugin, Odoo's own view/field classes.
+- Keep both extension mounts working: `registry.category(kind).add(...)` and `patch(ImportedClass.prototype, ...)` on the class actually rendered.
+- Support Vue-authored module components as an additive authoring path: register adapters under new registry keys, preserve Odoo descriptors/props/events/RPC semantics, and never replace or re-identify substrate classes. Native OWL extensions remain the compatibility baseline.
+- Do not claim complete compatibility from code that merely executes. Shell conformance requires data-contract alignment plus substrate identity fidelity plus mount fidelity.
+- `odoo-webclient-vue` has two responsibilities: (1) replace the shell using rich Vue ecosystem resources; (2) provide engineering support for Vue-authored Odoo client components (`webclient_vue.assets_custom` + `window.odooWebclientVue`). Prefer ecosystem reuse over bespoke UI primitives; production-grade SFC tooling is downstream work.
+
+Concrete implementation is downstream work. This repository documents and verifies feasibility only.
 
 ---
 
 ## 1. Core Vision & Paradigm Split
 
-We align strictly with the **Odoo Semantic Contract** and explicitly reject the Odoo Web Implementation legacy.
+We align with the **Odoo Semantic Contract** and treat Odoo's client runtime as the substrate a shell replacement must depend on, not as legacy to be replaced.
 
 ```text
                 Odoo Client SDK (TypeScript)
@@ -39,10 +54,11 @@ We align strictly with the **Odoo Semantic Contract** and explicitly reject the 
     *   Modifiers (`attrs`, `states`, `readonly`, `invisible`).
     *   Search definition and grouping pipelines.
     *   QWeb directive semantics (`t-if`, `t-foreach`, etc. mapped to universal elements).
-*   **The Native Implementation (REJECTED)**:
-    *   OWL component trees and local rendering rules.
-    *   Odoo global Service Registry (`env.services`).
-    *   Legacy widgets, class-based controllers, and custom XML compilers in the client.
+*   **The Native Runtime (PRESERVED IN A REAL SHELL REPLACEMENT; NOT REIMPLEMENTED IN THIS PROTOTYPE)**:
+    *   OWL component model, template compilation and local rendering rules.
+    *   Odoo registry categories, `env.services` and service identities.
+    *   Odoo view/field classes and the patch tool that modules import to modify them.
+    *   QWeb compiler and ORM plugin that realize the data contract.
 
 ---
 
@@ -52,7 +68,7 @@ The project is structured as a TypeScript monorepo under npm workspaces:
 
 ```text
 odoo-client-sdk/
-├── GEMINI.md               # Workspace Protocol (This File)
+├── AGENTS.md               # Workspace Protocol (This File)
 ├── package.json            # Monorepo configuration (npm workspaces)
 ├── packages/
 │   ├── sdk/                # Pure TypeScript SDK Core
@@ -62,14 +78,19 @@ odoo-client-sdk/
 │   │   ├── context/        # Context Evaluation & Expression Runtime
 │   │   ├── action/         # ActionManager & Stack-router syncing
 │   │   ├── arch/           # AOT XML Compiler (XML -> Semantic JSON IR)
-│   │   └── qweb/           # QWeb AST Parser & IR Generator
+│   │   ├── qweb/           # QWeb AST Parser & IR Generator
+│   │   └── extensions/     # Framework-free extension admission rules
 │   ├── vue-runtime/        # Vue-specific rendering & Composables layer
 │   │   ├── composables/    # useRecord, useCollection, useAction
-│   │   ├── components/     # FieldRenderer, ViewRenderer
+│   │   ├── components/     # FieldRenderer, ViewRenderer, shell.ts, OdooDialog
 │   │   └── registry/       # Component-Based Widget Registry
 │   └── react-runtime/      # (Planned) React-specific rendering layer
-└── apps/
-    └── web-client/         # Vue reference SPA client application
+├── apps/
+│   └── web-client/         # Vue reference SPA client application
+├── addons/
+│   ├── webclient_vue/      # Real Odoo 20 module serving the built Vue shell
+│   └── webclient_vue_ux_demo/ # Reference addon using assets_custom + bridge
+└── docs/                   # Deployment, verification and design notes
 ```
 
 ---
@@ -77,7 +98,7 @@ odoo-client-sdk/
 ## 3. Core Architectural Paradigms
 
 > 🚨 **First Principle (第一原则) — Pure Semantic Compatibility (纯粹语义兼容契约)**
-> The absolute supreme mandate of this project is **Pure Semantic Compatibility**. We do not replicate Odoo's front-end OWL components, native DOM mutations, or legacy Web Client service structures. The front-end is treated as a pure, headless shell, where field types, schemas, actions, and modifiers (invisible/readonly/required) are retrieved as metadata via standard Odoo server APIs (e.g., `fields_get` and `load_views`), compiled into framework-agnostic Semantic IR, and rendered recursively using clean composition. Platform runtimes (Vue, React, Flutter) are completely decoupled from Odoo's legacy UI, ensuring elegant portability, performance, and long-term maintainability.
+> The prototype's working principle is **Pure Semantic Compatibility as feasibility evidence**. It does not reimplement OWL, native DOM mutation machinery, or Odoo service structures; it reads field types, schemas, actions and modifiers via standard Odoo APIs and compiles them into framework-agnostic Semantic IR. A production shell replacement must not remove or re-identify those Odoo runtime pieces: it must depend on them and keep them identity-stable so module bundles still resolve and patch the classes actually rendered.
 
 ### A. First-Class DSL Compilers & Runtimes
 Odoo's Custom DSLs are compiled to a standard, framework-agnostic **Semantic IR** (JSON) before reaching the presentation layer:
@@ -108,25 +129,92 @@ During Odoo's 20+ years of rapid, multi-generational evolution (from OpenERP thr
 2.  **Encapsulated Exception Boundaries**: Any necessary workaround to support legacy Odoo server quirks or "compromised" view syntax must be strictly isolated inside dedicated **Compatibility Adapters** or encapsulated **Exception Handlers** with explicit developer logging, keeping the main core SDK runtime pure, traceable, and pristine.
 
 ### F. Pure Semantic Compatibility (纯粹语义兼容契约)
-The core design of our client runtime is anchored on pure **Semantic Compatibility** rather than replicate OWL component trees or local DOM templates:
-1.  **Headless UI Shell (空壳渲染)**: The front-end layout engine acts as a headless UI shell. It contains zero hardcoded fields or native representation rules.
-2.  **Metadata-Driven Resolution (元数据驱动)**: Field definitions, schema properties, and layout modifiers (invisible, readonly, required) are dynamically fetched and compiled from Odoo server APIs (such as `fields_get` and `load_views`), guaranteeing absolute runtime alignment with active backend models.
-3.  **Semantic Contract Mapping (语义契约)**: XML nodes are compiled to a universal Semantic IR (JSON) and mapped to corresponding abstract component primitives (`OdooNotebook`, `OdooPage`, `OdooChatter`). View-renderers compose these decoupled layout components together recursively, completely shedding the legacy presentation coupling of OWL.
+The prototype's SDK is anchored on **Semantic Compatibility** as a feasibility witness, not as a replacement for Odoo's runtime:
+1.  **Headless UI Surface**: The experimental shell contains no hardcoded fields or native representation rules.
+2.  **Metadata-Driven Resolution**: Field definitions, schema properties and layout modifiers are fetched from Odoo APIs and compiled into Semantic IR.
+3.  **Semantic Contract Mapping**: XML nodes are compiled to a universal Semantic IR and mapped to abstract primitives (`OdooNotebook`, `OdooPage`, `OdooChatter`) to demonstrate contract interpretation.
+4.  **Production Boundary**: A real shell replacement must keep OWL, registry, patch, services, QWeb compiler, ORM plugin and Odoo view/field classes loaded and identity-stable; Vue primitives may be added under new registry keys but must not sever module `modify_mount` patches.
 
 ---
 
 ## 4. Environment & Command Pipeline
 
 -   **Runtime Environment**: Node.js `v24.x.x` (ESM native), npm `11.x.x`
--   **Core Commands (Planned Setup)**:
+-   **Core Commands**:
     *   Initialize packages: `npm install`
     *   Build complete workspace: `npm run build`
-    *   Run test suite (Vitest): `npm run test`
+    *   Run test suite (Vitest, 296 tests across all workspaces): `npm run test`
     *   Static analysis / Linting: `npm run lint` (ESLint & Prettier)
+    *   Build addon static bundle and validate it: `npm run build:addon`, `npm run check:addon`
+    *   Tests must be updated alongside implementation (TDD loops).
 
 ---
 
-## 5. Supreme Agent Alignment (ChatGPT & Gemini CLI Protocol)
+## 5. Odoo Addon Deployment Mode & Extension Admission
+
+`addons/webclient_vue` is a real Odoo 20 module that replaces the QWeb page rendered by
+`web.controllers.home.Home.web_client` while keeping Odoo's databases, sessions,
+authentication, CSRF, menus, actions and ORM routes. Build it with `npm run build:addon`
+and validate with `npm run check:addon`. See `docs/odoo-addon-deployment.md`.
+
+In addon mode the Vue client reads `window.odoo.__session_info__` and `window.odoo.csrf_token`
+instead of showing the standalone login portal. An unauthenticated deep link redirects to
+Odoo's native `/web/login?redirect=...` and returns to the original Vue route after login.
+Logout calls `/web/session/destroy` and returns to `/web/login` with no Vue mount.
+
+Other addons may publish plain-JS scripts in the `webclient_vue.assets_custom` bundle
+(demo example: `addons/webclient_vue_ux_demo/static/src/js/spotlight_tour.js`) and register
+Vue-side extensions through the bounded `window.odooWebclientVue` registry surface:
+`registerField`, `registerView`, `registerRenderer`, `registerAction`,
+`registerViewWidget`, `registerShellSurface`, `shell.*` (`has`, `register`,
+`fallbackToNative`, `surfaces`), `onBusEvent` / `emitBusEvent`, `vue` (host Vue runtime
+and `h`), `action.*` (`doAction`, action handlers) and `dialogService`. The bridge is
+mirrored on `window.odoo.webclientVue`, and an `odoo.define` shim lets legacy addon
+scripts load. This is a compatibility bridge for Odoo modules, not OWL: the runtime
+remains Vue and does not mount native OWL templates or widgets. `registerVueShellSurfaces()`
+runs before the bridge flushes queued addon registrations, so addon overrides win.
+Framework-free admission rules live in `packages/sdk/src/extensions/` (extension contract
+table, closed bus events, action/report handlers, view descriptors, field widget
+resolution order, action dialog/controller stack helpers).
+
+---
+
+## 6. Supreme Agent Alignment (ChatGPT & Gemini CLI Protocol)
 
 *   **ChatGPT (Principal Architect)**: Controls decisions regarding the SDK API boundaries, compilation targets of Semantic IR, and architectural convergence.
 *   **Gemini CLI (Execution Agent)**: Autonomously carries out TDD loops, writes and refactors modules in parallel, executes AST compilers, and preserves strict type safety. Always update corresponding tests with implementation.
+
+---
+
+## 7. Web Client Replacement Details & Native Verification
+
+* All global UI CSS lives in `apps/web-client/src/styles.css` (imported from `main.ts`), Font Awesome is bundled from npm; do not put app styles back into `index.html`, the addon shell does not read it.
+* Addon mode parses Odoo 20 URL paths (`/odoo/...`, `/scoped_app/...`, legacy `/web#...`) with `parseOdooLocation` / `buildOdooPath` in `packages/sdk/src/action/router.ts`, keeps browser history in sync, and restores action/record/view on reload.
+* The shell template carries native PWA head tags (`manifest`, `apple-touch-icon`, `theme-color`) and `odoo.reloadMenus` / `odoo.loadMenusPromise`.
+* Shell regions are replaced progressively through `ShellSurface` + `shellRegistry`:
+  `apps/web-client/src/shell/surfaces.ts` registers `chrome.navbar` (`NavbarSurface`),
+  `chrome.app_switcher`, `chrome.control_panel` (`ControlPanel`), `chrome.workspace`
+  (`MainWorkspace`), `chrome.dialogs` (`OdooDialogOutlet`) and `chrome.login_portal`.
+  An absent component or missing core surface renders `NativeFallbackNotice` / hands
+  the route to the native shell.
+* Shell chrome lives in `shell/NavbarSurface.ts` (company switcher, developer debug
+  menu, notifications, activity center, profile/logout); dialogs render through the
+  `chrome.dialogs` outlet (`OdooDialogOutlet`), app switching through `AppSwitcher`.
+  Breadcrumbs in `layout/ControlPanel.ts` fall back to `activeAction.name` on deep
+  links that have no selected menu.
+* `MainWorkspace` resolves views via `resolveViewSurface` and registered client
+  actions via `resolveClientActionSurface`; implemented action types are
+  `ir.actions.act_window`, `ir.actions.client`, `ir.actions.report`,
+  `ir.actions.server` and `ir.actions.act_window_close`. Other action types (for
+  example `ir.actions.act_url`) render `NativeFallbackNotice`
+  (`reason: 'unimplemented-action-type'`) and hand off to native Odoo. Native
+  handoff uses `?webclient=odoo` with `X-WebClient-Shell: odoo` and is not sticky:
+  returning to `/odoo` or `/web` restores the Vue shell.
+* Real-container verification uses the Docker Compose stack served at
+  `http://localhost:8079` (admin/admin) plus the demo addon
+  `webclient_vue_ux_demo` (client action 120), driven with host Playwright Chromium
+  against the built addon bundle. The demo addon's root menu uses sequence `600`
+  (after native Apps at 500) because Odoo's native `_loadDefaultApp()` picks the
+  first root menu; a lower sequence breaks `/web?webclient=odoo` with an
+  `actions` registry `KeyNotFoundError`.
+* Native Odoo tests for the addon live in `addons/webclient_vue/tests/test_webclient_vue.py` (`WebClientVueShellTests`, run with `--test-tags /webclient_vue`). Native Hoot suites run from `/web/tests?...`; the `odoo:20.0` container lacks Chrome and linux64 Chrome crashes under arm64 emulation, so drive the same Hoot URL with host Playwright Chromium after `/web/session/authenticate`.

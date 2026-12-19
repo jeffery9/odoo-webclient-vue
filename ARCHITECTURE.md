@@ -1,6 +1,10 @@
 # Odoo Semantic Compatibility SDK - Architecture Specification
 
-This document details the architectural specification and design philosophies of the **Odoo Semantic Compatibility SDK**. 
+This document details the architecture of `odoo-webclient-vue` as a feasibility harness. It is not a production client implementation. The scope stated here applies to `odoo-webclient-vue` only, not to the separate `webclient_next` normative workstream in `rust-odoo`.
+
+**Normative scope.** Only the webclient shell surface (chrome, layout, theming, dialog framing) is replaceable. A conforming replacement must depend on and preserve OWL, registry, patch, services, QWeb compiler, ORM plugin and Odoo's own view/field classes identity-stable, with both `registry.add` and `patch` extension mounts intact. Where older sections contrast "SDK scope" with "rejected native implementation", read that as what this prototype does not reimplement — not as what a production shell should remove. Vue-authored module components are a second authoring path through new-key adapters; they do not replace OWL/patch mounts or substrate identities.
+
+**Two responsibilities.** (1) Replace the shell using rich Vue ecosystem components (Element Plus, ECharts/`vue-echarts`, `vue-pivottable`, `frappe-gantt`, Leaflet, Tiptap, VueDatePicker) wrapped behind Odoo contracts. (2) Provide engineering support so Odoo modules can author Vue client components via the `webclient_vue.assets_custom` asset bundle and the `window.odooWebclientVue` bridge. Shell takeover is progressive: native Odoo remains the baseline and any shell surface, view type or client action without a Vue implementation is served by Odoo's native Web Client (`?webclient=odoo`). See `docs/odoo-addon-deployment.md` for the engineering path and takeover contract; production-grade SFC tooling is downstream work.
 
 ---
 
@@ -17,7 +21,7 @@ The Odoo Semantic Compatibility SDK is a framework-agnostic, pure TypeScript imp
 ---
 ### A. Semantic Contract (Compatible) vs. Implementation (Rejected)
 
-| Category | Semantic Contract (SDK Scope) | Native Implementation (Rejected) |
+| Category | Semantic Contract (SDK Scope) | Native Runtime (not reimplemented in prototype; preserved in production) |
 | :--- | :--- | :--- |
 | **ORM** | Active-record properties, caches, transactional dirty checks, bulk loads, server-side dynamic `onchange` / `default_get` RPC pipelines. | Legacy model classes with heavy class-based state managers, local record caches fighting local DOM states. |
 | **DSLs** | Evaluating prefix Odoo domains, dynamic Python-like Context Expressions, active Modifier parsing (`attrs`). | Complex local state machines, custom runtime context evaluators coupled with visual OWL components. |

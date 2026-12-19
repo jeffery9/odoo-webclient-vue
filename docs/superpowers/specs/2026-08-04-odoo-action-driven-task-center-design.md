@@ -1,5 +1,7 @@
 # Odoo Action-Driven Task Center Specification (Headless Paradigm)
 
+> **Scope note**: Historical design draft from the feasibility prototype. "Drop-in replacement" below is not a claim of shell conformance; a production replacement must depend on and preserve Odoo's client runtime, and concrete implementation is downstream work.
+
 ## 1. 🌌 Design Paradigm (无头客户端设计理念)
 
 We strictly reject client-side custom hardcoded business rules. The Odoo Semantic Compatibility client is a **headless, metadata-driven interaction framework**. 
@@ -10,7 +12,7 @@ The server is the absolute, single source of truth for all business rules, workf
 3. Transmit clean RPC transactions to the Odoo backend when actions are taken, and automatically reflect server-state mutations via reactive bindings with zero interface flicker.
 
 ### 🔌 Supreme Compatibility Constraint (原生 API 绝对兼容)
-Our implementation must utilize **100% standard, vanilla Odoo RPC methods and parameters**. We do not use any custom server endpoints, custom controllers, or modified parameters. Our client is a pure, drop-in replacement compatible with any vanilla Odoo 15-19 server.
+The prototype must utilize **100% standard, vanilla Odoo RPC methods and parameters**. It uses no custom server endpoints, custom controllers or modified parameters. This is a feasibility witness against the registered baseline, not a drop-in compatibility claim for any Odoo version; conformance must be re-checked against the target Odoo version's runtime.
 - **Activity Completion**: Targets `mail.activity`'s standard method `action_feedback` (with standard parameters `[activity_ids], feedback`).
 - **Activity Scheduling**: Targets standard model `create` method of `mail.activity` with vanilla relational fields (`res_model`, `res_id`, `summary`, `activity_type_id`, `date_deadline`).
 - **Unified Querying**: Queries uncompleted items using standard `search_read` with domain `[('user_id', '=', uid)]`.

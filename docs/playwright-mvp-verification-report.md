@@ -43,13 +43,13 @@ $$\text{Web Client (Visual UI)} \succ \text{Odoo RPC/Shell (Logic)} \succ \text{
 
 ## 📸 Generated Artifact Evidence
 
-The following image captures are recorded in the repository workspace directory as physical proof of behavioral conformance:
-- **`playwright-mvp-login-portal.png`**: Login screen with dynamic database dropdown discovery.
-- **`playwright-mvp-home-menu.png`**: Authentic Odoo Enterprise App Switcher home dashboard.
-- **`playwright-sales-loading.png`**: Synchronizing loading overlays.
-- **`playwright-mvp-employee-saved.png`**: Visual verification of saved employee **“张三”** in read-only form mode with persistent right-hand Collaboration Dock.
-- **`playwright-mvp-product-saved.png`**: Visual verification of saved product **“MIM智能测量仪 (Atmik MIM-01)”** with sales price, cost price, reference, and barcode.
-- **`playwright-mvp-search-filtered.png`**: Visual verification of global text-search live-filtering results in Products workspace.
+The following image captures are stored in [`docs/images/`](./images/) as physical proof of behavioral conformance:
+- **[`playwright-mvp-login-portal.png`](./images/playwright-mvp-login-portal.png)**: Login screen with dynamic database dropdown discovery.
+- **[`playwright-mvp-home-menu.png`](./images/playwright-mvp-home-menu.png)**: Authentic Odoo Enterprise App Switcher home dashboard.
+- **[`playwright-sales-loading.png`](./images/playwright-sales-loading.png)**: Synchronizing loading overlays.
+- **[`playwright-mvp-employee-saved.png`](./images/playwright-mvp-employee-saved.png)**: Visual verification of saved employee **“张三”** in read-only form mode with persistent right-hand Collaboration Dock.
+- **[`playwright-mvp-product-saved.png`](./images/playwright-mvp-product-saved.png)**: Visual verification of saved product **“MIM智能测量仪 (Atmik MIM-01)”** with sales price, cost price, reference, and barcode.
+- **[`playwright-mvp-search-filtered.png`](./images/playwright-mvp-search-filtered.png)**: Visual verification of global text-search live-filtering results in Products workspace.
 
 ---
 

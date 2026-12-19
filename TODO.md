@@ -1,6 +1,6 @@
 # Odoo Semantic Compatibility SDK - Project TODO List
 
-This TODO board tracks the atomic engineering tasks for the development of the Odoo Semantic Compatibility SDK.
+This TODO board for `odoo-webclient-vue` records the atomic engineering tasks that were used to build and verify the **feasibility prototype**. It is not a production implementation plan: concrete implementation work is intentionally left to downstream implementers. The normative boundary is that only the webclient shell surface is replaceable, and a real replacement must depend on and preserve Odoo's client runtime. The two documented responsibilities are (1) replacing the shell with rich Vue ecosystem resources and (2) providing engineering support for Vue-authored Odoo client components.
 
 ---
 
@@ -192,8 +192,8 @@ This TODO board tracks the atomic engineering tasks for the development of the O
 ## 🚀 Phase 10: GitHub Open Source Readiness (DevOps & Docs)
 
 ### Task 10.1: Documentation & Guides
-- [ ] Document the architecture (AOT XML Compilation, Zero-DOM reactivity, and Controller-less MVVM) in a comprehensive `README.md`.
-- [ ] Expand on `docs/` folder containing `ARCHITECTURE.md`, `LAYOUT.md`, and custom Widget Renderer development.
+- [x] Document the architecture (AOT XML Compilation, Zero-DOM reactivity, and Controller-less MVVM) in a comprehensive `README.md` (see `README.md` and root `ARCHITECTURE.md`; feasibility scope).
+- [x] Expand on `docs/` folder containing `ARCHITECTURE.md`, `LAYOUT.md`, and custom Widget Renderer development (architecture in root `ARCHITECTURE.md`; custom Vue widget renderer engineering path in `docs/odoo-addon-deployment.md`; a separate `LAYOUT.md` and production tooling remain downstream work).
 
 ### Task 10.2: CI/CD Pipeline Setup
 - [ ] Automate Vitest test runs for PRs.
@@ -212,7 +212,7 @@ This TODO board tracks the atomic engineering tasks for the development of the O
 - [ ] Polish support for `ir.actions.client` (Custom Vue components).
 
 ### Task 11.2: Widget Registry Plugin System
-- [ ] Document how third-party developers can inject custom Vue widgets (e.g., Map, Gantt, Chart) into the `componentRegistry` without modifying the core.
+- [x] Document how third-party developers can inject custom Vue widgets (e.g., Map, Gantt, Chart) into the `componentRegistry` without modifying the core (see `docs/odoo-addon-deployment.md` §Extension channel for other Odoo addons / §Engineering support for Vue-authored Odoo client components; feasibility-level bridge, production SFC toolchain downstream).
 
 ---
 
