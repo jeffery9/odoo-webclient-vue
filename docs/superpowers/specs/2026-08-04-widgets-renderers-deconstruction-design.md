@@ -102,7 +102,7 @@ export * from './widgets/index.js';
 export * from './renderers/index.js';
 ```
 
-Old files `/Users/jeffery/odoo-client-sdk/packages/vue-runtime/src/widgets.ts` and `/Users/jeffery/odoo-client-sdk/packages/vue-runtime/src/renderers.ts` are safely deleted.
+Old files `/Users/jeffery/Downloads/odoo-webclient/odoo-client-sdk/packages/vue-runtime/src/widgets.ts` and `/Users/jeffery/Downloads/odoo-webclient/odoo-client-sdk/packages/vue-runtime/src/renderers.ts` are safely deleted.
 
 ---
 
